@@ -31,7 +31,7 @@ from pathlib import Path
 
 from export import APP_VERSION
 
-REPO = "mpfilab/canopy-app"
+REPO = "wendychen22/canopy-app-wen"     # modified edition: updates come from this fork, not mpfilab/canopy-app
 VERSION_URL = f"https://raw.githubusercontent.com/{REPO}/main/backend/export.py"
 ZIP_URL = f"https://github.com/{REPO}/archive/refs/heads/main.zip"
 RESTART_CODE = 75                     # exit code that tells the start script "install what is in tools/update/src"

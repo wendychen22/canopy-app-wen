@@ -18,13 +18,14 @@ import frames
 import harvest
 import lightrec
 
-APP_VERSION = "0.16.0"
+APP_VERSION = "0.16.0.1"       # 0.16.0 of mpfilab/canopy-app + the changes of this fork (4 numbers: update.vtuple accepts no suffix)
+APP_EDITION = "canopy-app-wen (modified from mpfilab/canopy-app v0.16.0)"
 
 
 def versions():
     import cv2, numpy, scipy
     from plantcv import plantcv as pcv
-    return {"app": APP_VERSION, "plantcv": pcv.__version__, "opencv": cv2.__version__,
+    return {"app": APP_VERSION, "edition": APP_EDITION, "plantcv": pcv.__version__, "opencv": cv2.__version__,
             "numpy": numpy.__version__, "scipy": scipy.__version__, "pandas": pd.__version__,
             "python": platform.python_version()}
 
