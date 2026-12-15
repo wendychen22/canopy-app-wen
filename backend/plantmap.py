@@ -24,6 +24,7 @@ import re
 
 import frames
 import folders
+import seg_frame
 import store
 
 FIELDS = ("light", "folder", "date_from", "date_to", "nth", "numbers", "note")
@@ -121,7 +122,7 @@ def table(eid):
     return dict(rows=per_row, photos=photos, n_frames=len(recs), n_unmatched=unmatched,
                 n_to_apply=sum(1 for p in photos if p["row"] is not None and not p["applied"] and not p["by_hand"]),
                 n_mismatch=sum(1 for p in photos if p["numbers_ok"] is False),
-                order=frames.get_layout(e)["order"])
+                order=frames.get_layout(e)["order"], order_text=seg_frame.ORDERS[frames.get_layout(e)["order"]])
 
 
 def set_rows(eid, rows):

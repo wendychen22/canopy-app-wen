@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { api } from './lib.js'
 import { StepIntro, Tile, PlantStrip, Matrix } from './ui.jsx'
 import Lightbox from './Lightbox.jsx'
+import FactorPanel from './FactorPanel.jsx'
 
 const short = p => p.split('/').slice(-2).join('/')
 // items for PlantStrip / Lightbox from image summaries
@@ -78,6 +79,8 @@ export default function StepGroup({ exp, images, conditions, meta, reload, onNex
       {method === 'manual' && <ManualMethod exp={exp} images={images} conditions={conditions} reload={reload} setErr={setErr} />}
 
       </details>
+
+      <FactorPanel eid={exp.id} setErr={setErr} reload={reload} />
 
       <div className="ch2">
         <h3>各條件的植株</h3>

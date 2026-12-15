@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, filesFromDrop, isImage, imgUrl, num } from './lib.js'
 import { StepIntro, Matrix } from './ui.jsx'
 import FolderPanel from './FolderPanel.jsx'
+import PlantMapPanel from './PlantMapPanel.jsx'
 import { PlantTypePanel, StressPanel } from './PlantType.jsx'
 
 // Frame source of an experiment (step ① of the analysis): raw photos with several plants ->
@@ -219,6 +220,7 @@ export default function FrameMode({ meta, openGuide, eid, onChanged, onDone }) {
             <><b>調整 🚩 的</b>：點照片打開。葉片歸錯株 → 「中心點」；兩株疊在一起 → 「手動圈選」；株號不對 → 「點選順序編號」。</>,
           ]} />
         {frames.length > 0 && view === 'grid' && <FolderPanel eid={eid} stamp={stamp} setErr={setErr} onApplied={() => { refreshFrames(eid); setLay(k => k + 1) }} openFrame={id => { setFid(id); setView('one') }} />}
+        {frames.length > 0 && view === 'grid' && <PlantMapPanel eid={eid} stamp={stamp} setErr={setErr} onApplied={() => { refreshFrames(eid); setLay(k => k + 1) }} />}
         {frames.length > 0 && view === 'grid' && exp && meta?.plant_types && <p className="small muted" style={{ margin: '10px 0 0' }}>植物類型：<b>{meta.plant_types.types.find(t => t.key === (exp.plant_type || meta.plant_types.default))?.zh}</b>（{meta.plant_types.types.find(t => t.key === (exp.plant_type || meta.plant_types.default))?.short}）· 什麼算植株：<b>{exp.stress ? meta.plant_types.stress?.on.zh : meta.plant_types.stress?.off.zh}</b> · 要換 → <a href="#" onClick={e => { e.preventDefault(); setStep(1) }}>回 a 上傳</a></p>}
         {frames.length > 0 && <LayoutBar eid={eid} meta={meta} stem={(exp?.plant_type || meta?.plant_types?.default) === 'banana'} nTarget={todo.length} setErr={setErr} onApplied={() => { refreshFrames(eid); setLay(k => k + 1) }} />}
         {frames.length > 0 && view === 'grid' && <details className="rx" open={picked.size > 0 || undefined}>
@@ -421,7 +423,7 @@ function Editor({ eid, fid, exp, meta, setErr, onDone, onChange, onDeleted, goNe
 
   const take = useCallback((r, keep = null) => {
     setF(r); setSeeds(r.seeds); setSel(keep != null && keep < r.seeds.length ? keep : null)
-    setForm({ batch: r.meta.batch || '', date: r.meta.date || '', light: r.meta.light || '', start_number: r.meta.start_number || 1,
+    setForm({ batch: r.meta.batch || '', date: r.meta.date || '', light: r.meta.light || '', start_number: r.meta.start_number || 1, plant_numbers: (r.meta.plant_numbers || []).join(', '),
       n_plants: r.used_params?.n_plants ?? 0, threshold: r.used_params?.threshold ?? 120 })
   }, [])
   useEffect(() => { setNote(''); setNewNo(''); api(`/api/exps/${eid}/frames/${fid}`).then(r => take(r)).catch(e => setErr(e.message)) }, [eid, fid, take, setErr])
@@ -548,6 +550,7 @@ function Editor({ eid, fid, exp, meta, setErr, onDone, onChange, onDeleted, goNe
 
   const contactsOf = k => (res?.contacts ?? []).filter(c => c.plants.includes(k)).map(c => c.plants.find(p => p !== k))
   const metaChanged = form.batch !== (f.meta.batch || '') || form.date !== (f.meta.date || '') || form.light !== (f.meta.light || '') || +form.start_number !== (f.meta.start_number || 1)
+  const listChanged = (form.plant_numbers || '').split(/[\s,，、;；]+/).filter(Boolean).join(',') !== (f.meta.plant_numbers || []).join(',')
   const cut = f.cut, stale = cut && cut.rev !== f.rev
   const nPlants = plants.filter(p => p.area).length
   const nOld = cut ? Object.keys(cut.images).length : 0
@@ -704,6 +707,12 @@ function Editor({ eid, fid, exp, meta, setErr, onDone, onChange, onDeleted, goNe
             <label>起始株號 <input className="txt num" type="number" min="1" max="200" style={{ width: 64 }} value={form.start_number} onChange={e => setForm({ ...form, start_number: e.target.value })} /></label>
             <button className={metaChanged ? '' : 'ghost'} disabled={!metaChanged || busy}
               onClick={() => patch({ meta: { batch: form.batch, date: form.date, light: form.light, start_number: +form.start_number || 1 } })}>套用</button>
+          </div>
+          <div className="ctrl">
+            <label title="選用：這張照片每個位置是哪一株（照編號順序），例如 3, 4, 5, 6, 7, 12。填了就不用起始株號；清空 = 回到起始株號。很多張照片都要填時，用照片總覽下面的「株號對照表」。">
+              株號清單 <input className="txt" style={{ width: 190 }} value={form.plant_numbers} placeholder="選用，例如 3, 4, 5, 6, 7, 12" onChange={e => setForm({ ...form, plant_numbers: e.target.value })} /></label>
+            <button className={listChanged ? '' : 'ghost'} disabled={!listChanged || busy} onClick={() => patch({ meta: { plant_numbers: form.plant_numbers.trim() || null } })}>套用清單</button>
+            {f.meta.plant_numbers && <span className="small muted">{f.meta.plant_map != null ? `來自株號對照表第 ${f.meta.plant_map + 1} 列` : '在這張照片上填的'}{f.summary?.numbers_ok === false && <span className="warnc">：找到的株數和清單長度不同</span>}</span>}
           </div>
           <p className="small muted" style={{ margin: '4px 0' }}>{fromDb ? '處理與株號是用檔名的拍攝時間，從實驗室資料庫對出來的。' : f.meta.time ? `拍攝時間 ${f.meta.time}，資料庫裡沒有這個時間：請自己填處理和起始株號。` : '檔名裡沒有拍攝時間：請自己填。'}</p>
           <div className="ctrl">

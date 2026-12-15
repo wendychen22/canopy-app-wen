@@ -15,6 +15,8 @@ export default function GrowthView({ exp, mode, trait, label, fmtV, inclUnrev, p
   const [one, setOne] = useState('')                  // mode 'plant': the treatment shown
   const [plant, setPlant] = useState(null)            // mode 'plant': the plant picked (key)
   const [showTable, setShowTable] = useState(true)
+  const [showDelta, setShowDelta] = useState(false)    // fork v0.16.0.1: curves of the change from each plant's baseline
+  const baseKey = (exp.baseline_dates || []).join(',')
   const seq = useRef(0)
   const chosen = useMemo(() => (slots ? Object.keys(slots) : null), [slots])
   const control = exp.control_light || ''
@@ -25,7 +27,7 @@ export default function GrowthView({ exp, mode, trait, label, fmtV, inclUnrev, p
     const n = ++seq.current
     const t = setTimeout(() => api(`/api/exps/${exp.id}/growth?${q}`).then(r => { if (n === seq.current) setG(r) }).catch(e => setErr(e.message)), 120)
     return () => clearTimeout(t)
-  }, [exp.id, trait, batch, chosen, d0, d1, control, inclUnrev, mode, setErr])
+  }, [exp.id, trait, batch, chosen, d0, d1, control, inclUnrev, mode, setErr, baseKey])
   useEffect(() => {                                   // first answer (or another batch): choose the treatments to draw
     if (!g) return
     if (!slots || Object.keys(slots).some(l => !g.lights.includes(l))) {
@@ -54,28 +56,41 @@ export default function GrowthView({ exp, mode, trait, label, fmtV, inclUnrev, p
 
   if (mode === 'time') {
     const shown = g.lights.filter(l => l in slots)
-    const series = shown.map(l => ({ key: l, name: l + (l === control ? ' ★' : ''), color: SERIES[slots[l]], points: bySeries[l].points.map(p => ({ date: p.date, value: p.mean, sd: p.sd, n: p.n })) }))
+    const dl = showDelta && g.delta ? g.delta : null
+    const src = dl ? Object.fromEntries(dl.series.map(s => [s.light, s])) : bySeries
+    const series = shown.filter(l => src[l]).map(l => ({ key: l, name: l + (l === control ? ' ★' : ''), color: SERIES[slots[l]], points: src[l].points.map(p => ({ date: p.date, value: p.mean, sd: p.sd, n: p.n })) }))
+    const base = exp.baseline_dates || []
+    const setBase = d => patchExp({ baseline_dates: base.includes(d) ? base.filter(x => x !== d) : [...base, d].sort() })
     return <>
       <div className="panel">
         <div className="ctrl" style={{ marginTop: 0, gap: 12 }}>
           {batchSel}
           <label>對照處理 <select value={control} onChange={e => patchExp({ control_light: e.target.value })}>
             <option value="">（不選）</option>{g.lights.map(l => <option key={l}>{l}</option>)}</select></label>
+          <label title="每一株先減掉自己在基線日期的平均，再畫各組的平均：看處理之後偏離原本多少，植株本來的差異不會混進來">數值 <select value={showDelta ? 'delta' : 'raw'} onChange={e => setShowDelta(e.target.value === 'delta')}>
+            <option value="raw">原始數值</option><option value="delta">相對基線的變化 Δ</option></select></label>
           <span className="small muted">要畫的處理（最多 {MAX_LINES} 條線）：</span>
         </div>
+        {showDelta && <div className="ctrl" style={{ gap: 6 }}>
+          <span className="small"><b>基線日期</b>（可選好幾天，取平均）：</span>
+          {g.dates.map(d => <button key={d} className={`chip ${base.includes(d) ? 'on' : ''}`} onClick={() => setBase(d)}>{shortDate(d)}{g.days?.[d] != null ? ` (${dayWord(g, g.days[d])})` : ''}</button>)}
+          {!base.length && <span className="small warnc">先選基線日期，通常是處理（接種）前最後一兩次拍照。</span>}
+        </div>}
         <div className="chips" style={{ marginTop: 8, marginBottom: 0 }}>
           {g.lights.map(l => <button key={l} className={`chip ${l in slots ? 'on' : ''}`} disabled={!(l in slots) && shown.length >= MAX_LINES} onClick={() => toggle(l)}>
             {l in slots && <span className="lckey" style={{ background: SERIES[slots[l]] }} />}{l}</button>)}
         </div>
       </div>
       <div className="plotwrap"><LineChart dates={g.dates} series={series} label={label} fmt={fmtV} xSub={daySub(g)} xTitle={dayTitle(g)} whiskers={shown.length <= 4} mark={ch ? [ch.d0, ch.d1] : []} /></div>
-      <p className="legendline small">每個點 = 那一天這個處理所有植株的平均{shown.length <= 4 ? '，直線 = ± 1 個標準差' : '（線多於 4 條時不畫標準差，數字在下面的表）'} · 橫軸照實際日期排 · 滑過圖看每個處理當天的數值</p>
+      {dl && dl.n_without_baseline > 0 && <p className="small warnc">{dl.n_without_baseline} 株在基線日期沒有數值，沒有算進 Δ。</p>}
+      <p className="legendline small">{dl ? `Δ = 當天數值 − 這一株在基線（${dl.baseline.map(shortDate).join('、')}）的平均。` : ''}每個點 = 那一天這個處理所有植株的平均{shown.length <= 4 ? '，直線 = ± 1 個標準差' : '（線多於 4 條時不畫標準差，數字在下面的表）'} · 橫軸照實際日期排 · 滑過圖看每個處理當天的數值</p>
       <label className="chk small"><input type="checkbox" checked={showTable} onChange={e => setShowTable(e.target.checked)} /> 顯示數字表</label>
       {showTable && <div className="tbl"><table>
         <thead><tr><th style={{ textAlign: 'left' }}>處理｜平均 ± SD（n）</th>{g.dates.map(d => <th key={d}>{shortDate(d)}</th>)}</tr></thead>
-        <tbody>{shown.map(l => <tr key={l}><td style={{ textAlign: 'left' }}><span className="lckey" style={{ background: SERIES[slots[l]] }} />{l}{l === control ? ' ★ 對照' : ''}</td>
-          {g.dates.map(d => { const p = bySeries[l].points.find(x => x.date === d); return <td key={d}>{p ? <>{fmtV(p.mean)}{p.sd != null && <span className="muted"> ± {fmtV(p.sd)}</span>} <span className="muted">({p.n})</span></> : '—'}</td> })}</tr>)}</tbody>
+        <tbody>{shown.filter(l => src[l]).map(l => <tr key={l}><td style={{ textAlign: 'left' }}><span className="lckey" style={{ background: SERIES[slots[l]] }} />{l}{l === control ? ' ★ 對照' : ''}</td>
+          {g.dates.map(d => { const p = src[l].points.find(x => x.date === d); return <td key={d}>{p ? <>{fmtV(p.mean)}{p.sd != null && <span className="muted"> ± {fmtV(p.sd)}</span>} <span className="muted">({p.n})</span></> : '—'}</td> })}</tr>)}</tbody>
       </table></div>}
+      {dl && <DeltaTests dl={dl} slots={slots} g={g} fmtV={fmtV} />}
 
       {ch && <>
         <div className="ch2"><h3>每一株的變化量</h3>
@@ -154,7 +169,7 @@ export default function GrowthView({ exp, mode, trait, label, fmtV, inclUnrev, p
 
 function Notes({ g }) {
   const sk = Object.entries(g.skipped || {})
-  const WHY = { excluded: '已排除', 'no treatment': '沒有處理', 'no date': '沒有日期', 'no plant / error': '沒有找到植株', 'flagged, not reviewed': '黃框還沒確認', 'no value': '這個指標沒有數值' }
+  const WHY = { excluded: '已排除', 'no treatment': '沒有處理', 'no date': '沒有日期', 'no plant / error': '沒有找到植株', 'flagged, not reviewed': '黃框還沒確認', 'no value': '這個指標沒有數值', 'no factor level': '植株分組表裡沒有這一株' }
   return <>
     {(g.n_twice > 0 || g.n_no_number > 0) && <p className="small warnc">
       {g.n_twice > 0 && `${g.n_twice} 個株號在同一天出現兩次，分不出哪一張是哪一株，沒有放進每株的追蹤（回 ① 的「資料夾與處理」看株號有沒有接續）。`}
@@ -164,6 +179,26 @@ function Notes({ g }) {
   </>
 }
 
-// With a transplanting / sowing date set for the batch (step 5), the dates of the charts also say the age of the plants.
-const daySub = g => (Object.keys(g.days || {}).length ? d => (g.days[d] != null ? `${g.days[d]} 天` : '') : undefined)
-const dayTitle = g => (Object.keys(g.days || {}).length ? `日期，下面一行是${{ sowing: '播種', start: '實驗開始' }[g.day0_kind] || '定植'}後天數` : undefined)
+// With a transplanting / sowing / inoculation date set for the batch (step 5), the dates of the charts also say the age
+// of the plants, or the days after inoculation (dpi, fork v0.16.0.1).
+const dayWord = (g, n) => (g.day0_kind === 'inoculation' ? `${n} dpi` : `${n} 天`)
+const daySub = g => (Object.keys(g.days || {}).length ? d => (g.days[d] != null ? dayWord(g, g.days[d]) : '') : undefined)
+const dayTitle = g => (Object.keys(g.days || {}).length ? (g.day0_kind === 'inoculation' ? '日期，下面一行是接種後天數（dpi）' : `日期，下面一行是${{ sowing: '播種', start: '實驗開始' }[g.day0_kind] || '定植'}後天數`) : undefined)
+
+// One test per date after the baseline: do the groups differ in their change? (growth.baseline_delta)
+function DeltaTests({ dl, slots, g, fmtV }) {
+  if (!dl.tests.length) return <p className="small muted">基線之後沒有兩組以上都有資料的日期，沒有做逐日檢定。</p>
+  const groups = [...new Set(dl.tests.flatMap(t => t.rows.map(r => r.light)))]
+  return <>
+    <div className="ch2"><h3>每個日期各組的 Δ 有沒有不同</h3><span className="muted small">基線之後每一天各做一次 ANOVA；p_fdr 是把這幾天一起做 Benjamini–Hochberg 校正後的 p。{dl.control ? `Dunnett 和對照 ${dl.control} 比。` : '選了對照處理才有 Dunnett。'}</span></div>
+    <div className="tbl"><table>
+      <thead><tr><th>日期</th>{groups.map(l => <th key={l}>{slots[l] != null && <span className="lckey" style={{ background: SERIES[slots[l]] }} />}{l}<br /><span className="muted small">Δ 平均（n）{dl.control && l !== dl.control ? ' · Dunnett p' : ''}</span></th>)}
+        <th>ANOVA p</th><th>p_fdr</th></tr></thead>
+      <tbody>{dl.tests.map(t => <tr key={t.date} className={t.p_fdr != null && t.p_fdr < 0.05 ? 'hit' : ''}>
+        <td>{shortDate(t.date)}{g.days?.[t.date] != null ? <span className="muted small"> {dayWord(g, g.days[t.date])}</span> : ''}</td>
+        {groups.map(l => { const r = t.rows.find(x => x.light === l); return <td key={l}>{r ? <>{(r.mean > 0 ? '+' : '') + fmtV(r.mean)} <span className="muted">({r.n})</span>{r.p_dunnett != null && <span className="small"> · {pfmt(r.p_dunnett)}</span>}</> : '—'}</td> })}
+        <td>{pfmt(t.p)}</td><td><b>{pfmt(t.p_fdr)}</b></td></tr>)}</tbody>
+    </table></div>
+    <p className="small muted">{dl.note}</p>
+  </>
+}
