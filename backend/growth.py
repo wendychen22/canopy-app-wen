@@ -25,6 +25,7 @@ from traits import values
 import spectral
 import harvest
 import plantfactors
+import heightcorr
 
 REPEATED_NOTE = (
     "同一批植株在不同日期重複量測，各日期之間不是獨立樣本，所以這裡不做「日期之間」的 ANOVA。"
@@ -44,12 +45,13 @@ def plant_rows(eid, trait, include_unreviewed=True):
     exp = store.load_exp(eid)
     rows, skipped = [], Counter()
     label = plantfactors.group_label(exp)           # fork v0.16.0.1: "<treatment>·<level>" when grouped by a factor
+    hc = heightcorr.augment(exp)                    # fork v0.16.0.1: height-corrected sizes when the option is on
     for r in store.list_imgs(eid):
         m = store.image_meta(r) or {}
         g = label(m)
         why = ("excluded" if r.get("excluded") else "no treatment" if not m.get("light") else "no factor level" if not g else "no date" if not m.get("date")
                else "no plant / error" if not r.get("traits") else "flagged, not reviewed" if r["status"] == "check" and not include_unreviewed else None)
-        v = None if why else values(r, exp.get("px_per_cm")).get(trait)
+        v = None if why else hc(m, values(r, exp.get("px_per_cm"))).get(trait)
         if not why and v is None:
             why = "no value"
         if why:

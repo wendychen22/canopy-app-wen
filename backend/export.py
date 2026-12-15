@@ -19,6 +19,7 @@ import harvest
 import lightrec
 import plantfactors
 import plantmap
+import heightcorr
 
 APP_VERSION = "0.16.0.1"       # 0.16.0 of mpfilab/canopy-app + the changes of this fork (4 numbers: update.vtuple accepts no suffix)
 APP_EDITION = "canopy-app-wen (modified from mpfilab/canopy-app v0.16.0)"
@@ -88,9 +89,10 @@ def per_plant_frame(eid, exp, recs):
     look = plantfactors.lookup(exp)                   # fork v0.16.0.1: the plant factor table
     fcols = plantfactors.export_cols(exp)
     glabel = plantfactors.group_label(exp, look) if exp.get("factor_group") else None
+    hc = heightcorr.augment(exp)                      # fork v0.16.0.1: height-corrected sizes (option, default off)
     for r, _ in recs:
-        t = values(r, exp.get("px_per_cm"))
         m = store.image_meta(r) or {}
+        t = hc(m, values(r, exp.get("px_per_cm")))
         if fcols:
             lv = look(m)
             t = dict({c: lv.get(k) for c, k in fcols.items()}, **t)
@@ -186,8 +188,9 @@ def evaluate(eid, conditions=None, control=None, trait="solidity", include_unrev
     order = conditions or sorted({r["condition"] for r, _ in recs})
     groups = {c: [] for c in order}
     points = []
+    hc = heightcorr.augment(exp)
     for r, _ in recs:
-        t = values(r, exp.get("px_per_cm"))
+        t = hc(store.image_meta(r), values(r, exp.get("px_per_cm")))
         v = t.get(trait)
         if v is None:
             continue
@@ -268,6 +271,10 @@ def export_xlsx(eid, conditions=None, control=None, include_unreviewed=True):
         params.append(dict(item=f"factor:{c['key']}", value=f"{c['kind']}" + (f" ({c['unit']})" if c.get("unit") else "") + f"; levels={', '.join(c['levels'])}" + "".join(f"; {a} = {b}" for a, b in c["notes"].items())))
     if exp.get("factor_group"):
         params.append(dict(item="factor_group", value=exp["factor_group"]))
+    hs = heightcorr.get(exp)
+    if hs:
+        params += [dict(item=f"height_correction:{k}", value=str(hs[k])) for k in ("on", "camera_cm", "ruler_cm", "fraction", "interpolate")]
+        params += [dict(item="height_correction:heights", value="; ".join(f"{r['date']} {r['light']}{'' if r['plant'] is None else ' #' + str(r['plant'])} = {r['height_cm']} cm" for r in hs["rows"]))]
     if exp.get("baseline_dates"):
         params.append(dict(item="baseline_dates", value=", ".join(exp["baseline_dates"])))
     params += [dict(item=f"version:{k}", value=v) for k, v in versions().items()]
@@ -280,6 +287,10 @@ def export_xlsx(eid, conditions=None, control=None, include_unreviewed=True):
                      "spectral_saturated_px = 其中在某個波段達到 16-bit 上限的像素數（最多的那個波段）；"
                      "spectral_dropped_bands = 這一株有超過 1% 的像素達到上限的波段（波段照片過曝）：該波段的反射率和用到它的指數留空")]
     how += plantfactors.how_rows(exp)
+    if hs and hs["on"]:
+        how += [dict(column="*_hc_cm / *_hc_cm2", name="株高修正 height-corrected", unit="cm / cm²", meaning="把高出比例尺平面的葉片換算回比例尺平面的長度和面積",
+                     how_measured="hc_plant_height = 這一株那天的株高（使用者輸入；沒量的日期用前後兩次內插）；hc_length_factor = 長度乘上的倍數（面積乘它的平方）",
+                     formula=heightcorr.FORMULA, caveat="相機距離和「葉片高度 = 株高的幾倍」都是使用者設定的；沒有株高的植株沒有 _hc 欄。只是近似，還沒用不同高度的尺實測驗證。")]
     how += [dict(column=k, name="統計 statistics", how_measured=v) for k, v in TESTS.items()]
     how += [dict(column="*_cm / *_cm2", name="單位換算", how_measured=FORMULAS["*_cm / *_cm2"])]
     how += [dict(column=f"比例尺 {k}", name="比例尺校正 scale calibration", how_measured=v) for k, v in calib.FORMULAS.items()]
@@ -331,6 +342,8 @@ def export_xlsx(eid, conditions=None, control=None, include_unreviewed=True):
            if harvest.get_day0(exp)["kind"] == "inoculation" else []),
         *([dict(item="plant_map", text="株號對照表（修改版 v0.16.0.1）：有些照片的株號是照對照表填的（每個位置是哪一株），不是從起始株號接著編；用了哪一列見 parameters 分頁的 plant_map 和 frames 分頁。")]
            if exp.get("plant_maps") else []),
+        *([dict(item="*_hc_cm / *_hc_cm2", text="株高修正（修改版 v0.16.0.1）開著：_hc 結尾的欄是換算回比例尺平面的長度和面積，原本的 _cm 欄沒有改。公式、相機距離和株高見 how_measured 和 parameters 分頁。")]
+           if hs and hs["on"] else []),
         dict(item="skipped", text=f"{len(skipped)} 張未納入（見 skipped 分頁）"),
     ])
     marker_rows = marker_sheet(eid, exp.get("px_per_cm"))

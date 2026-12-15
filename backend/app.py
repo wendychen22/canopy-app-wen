@@ -32,6 +32,7 @@ import dataset
 import seg_frame
 import plantmap
 import plantfactors
+import heightcorr
 import update
 from export import evaluate, export_xlsx, versions, APP_VERSION
 from seg_single import DEFAULTS, FORMULAS_SINGLE, FLAG_DOCS, SEG_STEPS
@@ -73,7 +74,8 @@ def update_apply():
 
 @app.get("/api/meta")
 def meta():
-    return dict(traits=TRAITS, compare_traits=COMPARE_TRAITS, labels=TRAIT_LABELS, trait_docs=TRAIT_DOCS,
+    return dict(traits=TRAITS, compare_traits=COMPARE_TRAITS, labels={**TRAIT_LABELS, **heightcorr.labels()}, trait_docs=TRAIT_DOCS,
+                height_keys=list(heightcorr.keys()), height_formula=heightcorr.FORMULA,
                 formulas={**FORMULAS, **FORMULAS_SINGLE}, flag_docs=FLAG_DOCS, seg_steps=SEG_STEPS,
                 params_docs=FORMULAS_SINGLE, tests=TESTS, note=PSEUDOREP_NOTE, defaults=DEFAULTS, version=APP_VERSION,
                 label_schemes=naming.SCHEME_LABELS, library=library.available(),
@@ -1170,6 +1172,32 @@ def factors_group(eid: str, body: FactorGroup):
 def factors_delete(eid: str):
     _404(lambda: store.load_exp(eid))
     return plantfactors.save(eid, None)
+
+
+# ---------------- height-corrected sizes (fork v0.16.0.1, heightcorr.py) ----------------
+class HeightIn(BaseModel):
+    on: Optional[bool] = None
+    camera_cm: Optional[float] = None        # 0 clears
+    ruler_cm: Optional[float] = None
+    fraction: Optional[float] = None
+    interpolate: Optional[bool] = None
+    text: Optional[str] = None               # pasted heights: 日期 處理 (株號) 株高
+    clear_rows: bool = False
+
+
+@app.get("/api/exps/{eid}/height")
+def height_get(eid: str):
+    return _404(lambda: heightcorr.overview(eid))
+
+
+@app.put("/api/exps/{eid}/height")
+def height_put(eid: str, b: HeightIn):
+    return _400(lambda: heightcorr.save(eid, b.on, b.camera_cm, b.ruler_cm, b.fraction, b.interpolate, b.text, b.clear_rows))
+
+
+@app.delete("/api/exps/{eid}/height")
+def height_delete(eid: str):
+    return _404(lambda: heightcorr.off(eid))
 
 
 @app.get("/api/exps/{eid}/harvest")

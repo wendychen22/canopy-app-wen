@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import BoxPlot from './BoxPlot.jsx'
+import HeightPanel from './HeightPanel.jsx'
 import { api, num, pfmt, imgUrl } from './lib.js'
 import { StepIntro, PlantStrip } from './ui.jsx'
 import Lightbox from './Lightbox.jsx'
@@ -85,7 +86,8 @@ export default function StepCompare({ exp, images, conditions, meta, patchExp, s
   const lightOf = c => (condMeta[c]?.light.size === 1 ? [...condMeta[c].light][0] : '')
   const ctlLight = exp.control_light || (exp.control ? lightOf(exp.control) : '')
   const control = exp.control && chosen.includes(exp.control) ? exp.control : (ctlLight && chosen.find(c => lightOf(c) === ctlLight)) || ''
-  const traits = [...(meta?.compare_traits ?? ['solidity']), ...(exp.px_per_cm ? ['area_cm2', 'hull_area_cm2', 'perimeter_cm', 'width_cm', 'height_cm', 'longest_path_cm', 'ellipse_major_cm', 'ellipse_minor_cm'] : [])]
+  const traits = [...(meta?.compare_traits ?? ['solidity']), ...(exp.px_per_cm ? ['area_cm2', 'hull_area_cm2', 'perimeter_cm', 'width_cm', 'height_cm', 'longest_path_cm', 'ellipse_major_cm', 'ellipse_minor_cm'] : []),
+    ...(exp.px_per_cm && exp.height_correction?.on && exp.height_correction?.camera_cm ? (meta?.height_keys ?? []) : [])]      // fork v0.16.0.1: height-corrected sizes
   const baseTrait = trait.replace(/_cm2?$/, '')
   const isSpec = spectralKeys.includes(trait)
   const labelOf = t => meta?.labels?.[t.replace(/_cm2?$/, '')] ?? idx?.[t]?.name ?? meta?.spectral?.labels?.[t] ?? t
@@ -196,6 +198,7 @@ export default function StepCompare({ exp, images, conditions, meta, patchExp, s
           </>}
           <label className="chk"><input type="checkbox" checked={inclUnrev} onChange={e => setInclUnrev(e.target.checked)} /> 納入還沒確認的黃框照片</label>
           <ScaleBox exp={exp} status={scaleStatus} patchExp={patchExp} openGuide={openGuide} openScale={openScale} />
+          <HeightPanel exp={exp} setErr={setErr} reload={reload} />
         </div>
       </div>}
 

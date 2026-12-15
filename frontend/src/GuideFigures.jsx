@@ -187,3 +187,28 @@ export function BaselineFigure() {
     </figure>
   )
 }
+
+// 株高修正: a leaf nearer to the camera looks larger; the side view of camera, ruler plane and leaf height.
+export function HeightFigure() {
+  const W = 640, H = 210
+  return (
+    <figure className="fig">
+      <div className="figscroll"><svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ maxWidth: 700 }} role="img" aria-label="側面示意：相機、尺的平面和葉片的高度">
+        <rect x="150" y="10" width="44" height="22" rx="4" fill="var(--muted)" /><text x="204" y="26" fontSize="13" fill="var(--text)">相機</text>
+        <line x1="172" y1="32" x2="60" y2="186" stroke="var(--line)" /><line x1="172" y1="32" x2="284" y2="186" stroke="var(--line)" />
+        <rect x="20" y="186" width="310" height="8" fill="#202020" /><text x="20" y="208" fontSize="12" fill="var(--muted)">黑布（尺放在這裡時 r = 0）</text>
+        <path d="M120 186 C120 130 224 130 224 186" fill="#3f9b52" opacity=".55" />
+        <line x1="96" y1="128" x2="248" y2="128" stroke="#f0c14b" strokeWidth="2" strokeDasharray="5 4" />
+        <text x="254" y="132" fontSize="12" fill="var(--text)">z = 株高 × 倍數</text>
+        <line x1="40" y1="32" x2="40" y2="186" stroke="var(--text)" markerStart="url(#hfA)" markerEnd="url(#hfA)" /><text x="30" y="110" fontSize="13" textAnchor="end" fill="var(--text)">D</text>
+        <defs><marker id="hfA" markerWidth="8" markerHeight="8" refX="4" refY="4" orient="auto-start-reverse"><path d="M0,0 L8,4 L0,8 z" fill="var(--text)" /></marker></defs>
+        <text x="360" y="60" fontSize="13" fill="var(--text)">比例尺只在尺的平面準確。</text>
+        <text x="360" y="84" fontSize="13" fill="var(--text)">離相機近 z 的葉片，長度看起來放大</text>
+        <text x="360" y="104" fontSize="13" fill="var(--text)">(D − r) ÷ (D − z) 倍，面積是平方。</text>
+        <text x="360" y="136" fontSize="12" fill="var(--muted)">例：D = 70、r = 0、z = 19 cm →</text>
+        <text x="360" y="154" fontSize="12" fill="var(--muted)">面積看起來大 (70/51)² ≈ 1.88 倍</text>
+      </svg></div>
+      <figcaption><b>示意圖</b>：株高修正把長度乘上 (D − z) ÷ (D − r)、面積乘上它的平方。它假設相機正上方往下拍、整株葉片都在 z 這個高度；蓮座型植株的葉片高低不一，所以是近似。用尺放在不同高度拍幾張照片，可以實測這台儀器的 D，也能確認儀器的「植株高度」設定有沒有已經做過補償。</figcaption>
+    </figure>
+  )
+}
