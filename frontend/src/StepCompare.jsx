@@ -116,6 +116,8 @@ export default function StepCompare({ exp, images, conditions, meta, patchExp, s
       sub: fmtV(p.value), flagged: p.flagged, lowerBound: p.lower_bound }))
   const openPoint = p => { const items = sortedItems(p.condition); setLb({ items, start: Math.max(0, items.findIndex(i => i.id === p.id)) }) }
   const xlsx = `/api/exps/${exp.id}/export.xlsx?${new URLSearchParams({ conditions: chosen.join(','), control, include_unreviewed: inclUnrev })}`
+  // fork v0.16.0.1: the export follows the ticked conditions, so say next to the button which dates those are
+  const chosenDates = [...new Set(chosen.flatMap(c => [...(condMeta[c]?.date ?? [])]))].sort()
 
   return (
     <section className="card">
@@ -248,7 +250,20 @@ export default function StepCompare({ exp, images, conditions, meta, patchExp, s
 
       <div className="panel">
         <div className="ctrl"><a className="btn primary" href={xlsx}>⬇ 下載 Excel</a>
-          <span className="small muted">{mode === 'treat' ? '依目前勾選的條件與對照組，所有指標都會輸出。' : '依「比處理」目前勾選的條件輸出，所有指標都在裡面；每個處理每天的平均在 per_treatment_date，每一株的變化在 per_plant_change。'}</span></div>
+          <span className="small">會匯出勾選的 <b style={{ minWidth: 0 }}>{chosen.length}</b> / {conditions.length} 個條件
+            {chosenDates.length > 0 && <>，日期 <b style={{ minWidth: 0 }}>{chosenDates.length === dims.date.length ? '全部' : chosenDates.slice(0, 5).map(d => d.replace(/-/g, '').slice(-4)).join('、') + (chosenDates.length > 5 ? ' …' : '')}</b></>}</span>
+          {chosen.length < conditions.length && <button onClick={() => setChosen(conditions)}>改成全部條件（{conditions.length} 個）</button>}
+          {dims.date.length > 1 && <label className="small">只要某一天 <select value={quick.date} onChange={e => pickQuick('date', e.target.value)}>
+            <option value="">全部日期</option>{dims.date.map(v => <option key={v} value={v}>{v.replace(/-/g, '').slice(-4)}</option>)}</select></label>}
+        </div>
+        {chosen.length < conditions.length
+          ? <p className="small warnc" style={{ margin: '0 0 6px' }}>沒有勾到的 {conditions.length - chosen.length} 個條件<b>不會進 Excel</b>，它們會列在 skipped 分頁，原因寫「條件沒有勾選」。上面的勾選和「③ 比處理」是同一份。</p>
+          : <p className="small muted" style={{ margin: '0 0 6px' }}>所有條件都會輸出，所有指標也都在裡面（不只目前畫面上這一個）。每個處理每天的平均在 per_treatment_date，每一株的變化在 per_plant_change。</p>}
+        <details><summary className="small">逐一挑選要匯出的條件（{chosen.length} / {conditions.length}）</summary>
+          <div className="chips" style={{ marginTop: 6 }}>{conditions.map(c => <label key={c} className="chk"><input type="checkbox" checked={chosen.includes(c)}
+            onChange={e => setChosen(e.target.checked ? conditions.filter(x => x === c || chosen.includes(x)) : chosen.filter(x => x !== c))} /> {c}</label>)}</div>
+          <div className="ctrl"><button className="ghost" onClick={() => setChosen(conditions)}>全選</button><button className="ghost" onClick={() => setChosen([])}>全不選</button></div>
+        </details>
         <details><summary className="small">Excel 裡有哪些分頁</summary>
           <table className="mini"><tbody>{SHEETS.map(([s, d]) => <tr key={s}><td style={{ textAlign: 'left' }}><code>{s}</code></td><td style={{ textAlign: 'left' }}>{d}</td></tr>)}</tbody></table></details>
       </div>

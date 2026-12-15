@@ -7,6 +7,19 @@ const KEY = ['area', 'solidity', 'hull_area', 'perimeter', 'longest_path', 'elli
 
 // Large read-only view of one plant, with ←/→ through a list. Editing the outline happens in
 // step ② (button "到檢查步驟修改圈選"), so every change stays logged in one place.
+// fork v0.16.0.1: the spread of this plant's pixels — [median, SD] before, [median, SD, p10, p90] since.
+const spreadTip = (rec, k) => {
+  const sp = rec.spectral?.spread?.[k]
+  if (!sp) return ''
+  const unit = k.startsWith('refl_') ? '%' : ''
+  return `中位數 ${num(sp[0], 3)}${unit} · 標準差 ${num(sp[1], 3)}${unit}`
+    + (sp.length > 3 ? ` · 第 10 百分位 ${num(sp[2], 3)}${unit} · 第 90 百分位 ${num(sp[3], 3)}${unit}` : '　（這一株是舊版算的，沒有百分位：在 ④ 按「用新公式重新計算」）')
+}
+const pct = (rec, k) => {
+  const sp = rec.spectral?.spread?.[k]
+  return sp && sp.length > 3 ? `[${num(sp[2], k.startsWith('refl_') ? 2 : 3)} – ${num(sp[3], k.startsWith('refl_') ? 2 : 3)}]` : ''
+}
+
 export default function Lightbox({ eid, items, start, meta, onClose, onEdit, highlight, startTab }) {
   const [k, setK] = useState(start)
   const [rec, setRec] = useState(null)
@@ -67,10 +80,12 @@ export default function Lightbox({ eid, items, start, meta, onClose, onEdit, hig
                   {rec.spectral.dropped_bands?.length > 0 && <span className="warnc"> 過曝、不列入的波段：{rec.spectral.dropped_bands.join('、')} nm。</span>}</p>
                 <div className="spectwo">
                   <table className="mini"><tbody>{Object.entries(rec.spectral.values).filter(([k]) => k.startsWith('refl_')).map(([k, v]) => <tr key={k} className={k === highlight ? 'hit' : ''}>
-                    <td style={{ textAlign: 'left' }}>{k.slice(5)} nm</td><td>{num(v, 2)}%</td></tr>)}</tbody></table>
+                    <td style={{ textAlign: 'left' }}>{k.slice(5)} nm</td><td title={spreadTip(rec, k)}>{num(v, 2)}%{pct(rec, k) && <span className="muted small"> {pct(rec, k)}</span>}</td></tr>)}</tbody></table>
                   <table className="mini"><tbody>{Object.entries(rec.spectral.values).filter(([k]) => !k.startsWith('refl_')).map(([k, v]) => <tr key={k} className={k === highlight ? 'hit' : ''}>
-                    <td style={{ textAlign: 'left' }}>{k}</td><td title={rec.spectral.spread?.[k] ? `中位數 ${num(rec.spectral.spread[k][0], 3)} · 標準差 ${num(rec.spectral.spread[k][1], 3)}${rec.spectral.spread[k].length > 3 ? ` · 第 10 百分位 ${num(rec.spectral.spread[k][2], 3)} · 第 90 百分位 ${num(rec.spectral.spread[k][3], 3)}` : ''}` : ''}>{num(v, 3)}{rec.spectral.spread?.[k] && <span className="muted small"> ±{num(rec.spectral.spread[k][1], 3)}</span>}</td></tr>)}</tbody></table>
+                    <td style={{ textAlign: 'left' }}>{k}</td><td title={spreadTip(rec, k)}>{num(v, 3)}{rec.spectral.spread?.[k] && <span className="muted small"> ±{num(rec.spectral.spread[k][1], 3)}</span>}{pct(rec, k) && <span className="muted small"> {pct(rec, k)}</span>}</td></tr>)}</tbody></table>
                 </div>
+                <p className="small muted">數字後面的 ± 是這一株所有像素的標準差，[ ] 裡是<b>第 10 – 第 90 百分位</b>（這一株 10% 的像素低於前者、10% 高於後者）。滑過數字看中位數。
+                  局部的變化要佔這一株 10% 以上的像素，百分位才動得了；要看變化在葉片的哪裡，用上面的「指數圖・標記」。</p>
               </>}
               <div className="bigbtns">
                 <button className="ghost" onClick={() => onEdit(it.id)}>到「② 檢查圈選」修改這株的圈選</button>

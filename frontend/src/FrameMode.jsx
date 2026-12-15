@@ -500,6 +500,11 @@ function Editor({ eid, fid, exp, meta, setErr, onDone, onChange, onDeleted, goNe
   const plants = res?.plants ?? []
   const regions = f.regions ?? []
   const numbers = [...new Set([...seeds, ...regions].map(s => s.plant).filter(p => p > 0))].sort((a, b) => a - b)
+  // fork v0.16.0.1: a photo with a plant-number list is numbered with the list's numbers, in reading or click order,
+  // not start, start+1, ...; plants beyond the list follow after its largest number (same rule as frames._number).
+  const listNums = f.meta.plant_numbers?.length ? f.meta.plant_numbers : null
+  const numberAt = k => (!listNums ? (+form.start_number || 1) + k
+    : k < listNums.length ? listNums[k] : Math.min(250, Math.max(...listNums) + 1 + (k - listNums.length)))
   const r = Math.max(W, H) / 85
   const at = e => {
     const b = svg.current.getBoundingClientRect()
@@ -514,7 +519,7 @@ function Editor({ eid, fid, exp, meta, setErr, onDone, onChange, onDeleted, goNe
   // tool 'number': the plants get the numbers start, start+1, ... in the order they are clicked; plants not clicked follow in their old order
   const finishNumbers = order => {
     const all = [...order, ...numbers.filter(p => !order.includes(p))]
-    const map = Object.fromEntries(all.map((p, k) => [p, (+form.start_number || 1) + k]))
+    const map = Object.fromEntries(all.map((p, k) => [p, numberAt(k)]))
     const re = x => (x.plant > 0 ? { ...x, plant: map[x.plant] } : x)
     setSeq([]); setTool('seed'); patch({ seeds: seeds.map(re), regions: regions.map(re) })
   }
@@ -595,7 +600,7 @@ function Editor({ eid, fid, exp, meta, setErr, onDone, onChange, onDeleted, goNe
             <button className={tool === 'number' ? 'on' : ''} onClick={() => { setTool('number'); setSel(null); setDraft([]); setSeq([]) }}>點選順序編號</button>
           </div>
           {tool === 'number' ? <>
-            <span className="small muted">照你要的順序，一株一株點（點在那一株上）：第一個點到的是第 {+form.start_number || 1} 株。已點 {seq.length} / {numbers.length}</span>
+            <span className="small muted">照你要的順序，一株一株點（點在那一株上）：第一個點到的是第 {numberAt(0)} 株{listNums ? `，接著 ${listNums.slice(1, 4).join('、')}${listNums.length > 4 ? ' …' : ''}（照這張的株號清單）` : ''}。已點 {seq.length} / {numbers.length}</span>
             <button className="ghost small" disabled={!seq.length || busy} onClick={() => finishNumbers(seq)}>完成（沒點到的排在後面）</button>
             <button className="ghost small" disabled={!seq.length} onClick={() => setSeq([])}>重來</button>
           </> : <>
@@ -625,7 +630,7 @@ function Editor({ eid, fid, exp, meta, setErr, onDone, onChange, onDeleted, goNe
             </>}
             {seeds.map((s, i) => <g key={i} onPointerDown={e => downSeed(e, i)} onPointerMove={moveSeed} onPointerUp={upSeed} style={{ cursor: tool === 'seed' ? 'grab' : 'crosshair', pointerEvents: tool === 'seed' ? 'auto' : 'none' }}>
               <circle cx={s.x} cy={s.y} r={r} fill={colour(s.plant)} stroke={i === sel ? '#fff' : '#000'} strokeWidth={i === sel ? r / 4 : r / 8} />
-              <text x={s.x} y={s.y} textAnchor="middle" dominantBaseline="central" fontSize={r * 1.15} fontWeight="700" fill="#000" style={{ pointerEvents: 'none' }}>{s.plant <= 0 ? '×' : tool !== 'number' ? s.plant : seq.includes(s.plant) ? (+form.start_number || 1) + seq.indexOf(s.plant) : '?'}</text>
+              <text x={s.x} y={s.y} textAnchor="middle" dominantBaseline="central" fontSize={r * 1.15} fontWeight="700" fill="#000" style={{ pointerEvents: 'none' }}>{s.plant <= 0 ? '×' : tool !== 'number' ? s.plant : seq.includes(s.plant) ? numberAt(seq.indexOf(s.plant)) : '?'}</text>
             </g>)}
           </svg>
         </div>
@@ -725,7 +730,7 @@ function Editor({ eid, fid, exp, meta, setErr, onDone, onChange, onDeleted, goNe
           <div className="ctrl">
             <label title={meta?.frame_formulas?.order}>這張的編號順序 <select value={f.meta.order || 'row_lr_tb'} disabled={busy} onChange={e => patch({ meta: { order: e.target.value } })}>
               {Object.entries(meta?.frame_orders ?? {}).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-            <span className="small muted">選了就立刻重新編號（只改這一張）。都不合用：用上面的「點選順序編號」。</span>
+            <span className="small muted">選了就立刻重新編號（只改這一張）{f.meta.plant_numbers ? '，用的是這張的株號清單' : ''}。都不合用：用上面的「點選順序編號」。</span>
           </div>
           <p className="small muted" style={{ margin: '4px 0' }}>株數 0 = 自動（電腦自己數：先分團，再看每一團的冠層有幾個密集的中心；葉片大面積重疊時仍可能數錯，數錯就填株數）。重新自動找會換掉現在的中心點，手動圈選會保留。</p>
         </details>

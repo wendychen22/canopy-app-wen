@@ -45,7 +45,7 @@ export default function PlantMapPanel({ eid, stamp, setErr, onApplied }) {
         這只有在每次拍照、每張照片裡都是同一批植株時才對。如果實驗中途把植株重新分盤（例如接種後重新分成對照和接種兩盤），同一個位置就不再是同一株。
         這張表直接寫出<b>每一種照片裡，每個位置是哪一株</b>。照片會用第一個對得上的列；對不上任何一列的照片，照舊用起始株號。沒有填任何一列時，什麼都不會改變。</p>
       <PlantMapFigure />
-      <p className="small muted">編號順序是這個實驗設定的順序（目前：{t.order_text}，在上面「植物排列與編號」改）。「資料夾包含」填照片所在資料夾路徑裡的一段文字，例如 CK、BC、T2/CK；日期用 2026-12-07 這種寫法，留白 = 不限；「第幾張」= 同一個資料夾、同一天、同一個處理的第幾張照片（照拍攝時間），留白 = 每一張。</p>
+      <p className="small muted">編號順序是這個實驗設定的順序（目前：{t.order_text}，在上面「植物排列與編號」改）。「資料夾包含」填照片所在資料夾路徑裡的一段文字，例如 CK、BC、T2/CK；日期用 2026-12-07 這種寫法，留白 = 不限；<b>「第幾張」平常留白</b>：處理、資料夾、日期通常就指定了唯一一張照片。只有當<b>同一個資料夾、同一天、同一個處理底下有兩張以上照片</b>時才填（例如 T3 那天拍成兩張 3 株：填 1 和 2）。填了數字卻對不到照片，多半是這一欄多填了。</p>
       <div className="tbl"><table className="mini">
         <thead><tr><th>#</th><th>處理</th><th>資料夾包含</th><th>從</th><th>到</th><th>第幾張</th><th>株號清單（照編號順序）</th><th>備註</th><th>對到</th><th /></tr></thead>
         <tbody>{rows.map((r, k) => {
@@ -57,7 +57,8 @@ export default function PlantMapPanel({ eid, stamp, setErr, onApplied }) {
                 placeholder={{ light: '不限', folder: '不限', date_from: '不限', date_to: '不限', nth: '每張', numbers: '3, 4, 5, 6, 7, 12', note: '' }[f]}
                 value={r[f]} onChange={e => set(k, f, e.target.value)} /></td>)}
             <td className="small">{hit == null ? <span className="muted">儲存後顯示</span> : hit.length ? <span title={hit.map(p => `${p.date} ${p.folder} ${p.filename}`).join('\n')}>
-              {hit.length} 張{hit.some(p => p.numbers_ok === false) && <span className="warnc">（{hit.filter(p => p.numbers_ok === false).length} 張株數不符）</span>}</span> : <span className="warnc">0 張</span>}</td>
+              {hit.length} 張{hit.some(p => p.numbers_ok === false) && <span className="warnc">（{hit.filter(p => p.numbers_ok === false).length} 張株數不符）</span>}</span>
+              : <span className="warnc" title={t.rows[k]?.n_ignoring_nth ? '這個處理＋資料夾＋日期底下只有這麼多張照片，「第幾張」填的號碼超過了' : ''}>0 張{t.rows[k]?.n_ignoring_nth ? `：「第幾張」清空的話有 ${t.rows[k].n_ignoring_nth} 張` : ''}</span>}</td>
             <td><button className="ghost small" disabled={busy} onClick={() => setRows(rows.filter((_, i) => i !== k))} title="刪除這一列">✕</button></td>
           </tr>
         })}</tbody>

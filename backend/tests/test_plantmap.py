@@ -122,3 +122,7 @@ def test_nth_photo_of_a_folder():
     rows[0]["nth"] = 2
     t = client.put(f"/api/exps/{eid}/frames/plantmap", json={"rows": rows}).json()
     assert t["rows"][0]["frames"] == []
+    assert t["rows"][0]["n_ignoring_nth"] == 1          # says why: only one photo there, so "2nd photo" matches nothing
+    rows[0].pop("nth")
+    t = client.put(f"/api/exps/{eid}/frames/plantmap", json={"rows": rows}).json()
+    assert len(t["rows"][0]["frames"]) == 1 and t["rows"][0]["n_ignoring_nth"] == 0

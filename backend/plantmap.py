@@ -104,10 +104,13 @@ def table(eid):
     rows = get_rows(e)
     recs = frames.list_frames(eid)
     nth = nth_of(recs)
-    per_row = [dict(row, index=k, frames=[]) for k, row in enumerate(rows)]
+    per_row = [dict(row, index=k, frames=[], n_ignoring_nth=0) for k, row in enumerate(rows)]
     unmatched, photos = 0, []
     for r in sorted(recs, key=lambda r: (r["meta"].get("date") or "", r["meta"].get("light") or "", folders.folder_of(r), r["meta"].get("time") or "")):
         k = row_of(rows, r, nth[r["id"]])
+        for j, row in enumerate(rows):            # why a row matches nothing: its "nth" asks for a photo that is not there
+            if row.get("nth") and fits(dict(row, nth=None), r, nth[r["id"]]):
+                per_row[j]["n_ignoring_nth"] += 1
         found = [p["plant"] for p in (r.get("result") or {}).get("plants", []) if p["area"]]
         have = frames.plant_numbers(r)
         item = dict(id=r["id"], filename=r["filename"], folder=folders.folder_of(r), date=r["meta"].get("date"), light=r["meta"].get("light"),
