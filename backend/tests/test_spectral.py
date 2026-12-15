@@ -148,7 +148,7 @@ def test_cut_gives_reflectance_indices_and_band_cutouts():
     assert mp.status_code == 200 and lo <= one["spectral"]["values"]["ndvi"] <= hi + 1e-6
     assert client.get(f"/api/exps/{eid}/images/{one['id']}/map/refl_630.jpg").status_code == 200
     assert client.get(f"/api/exps/{eid}/images/{one['id']}/map/pri.jpg").status_code == 404          # no band close enough: no map
-    med, sd = one["spectral"]["spread"]["ndvi"]
+    med, sd = one["spectral"]["spread"]["ndvi"][:2]          # fork v0.16.0.1 adds p10, p90 after these two
     assert abs(med - one["spectral"]["values"]["ndvi"]) < 1e-3 and sd < 1e-3                       # a uniform plant: no spread
     # the values added in v0.15 for the shape and the colour of the cut-out
     tr = one["traits"]

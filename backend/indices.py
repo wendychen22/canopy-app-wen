@@ -217,7 +217,7 @@ def restore(key=None):
 def signature(bands):
     """Changes when a formula in use (or the band it resolves to) changes: plants measured before must be redone."""
     import hashlib
-    return hashlib.sha1(json.dumps(["v2: mean, median, SD", [[r["key"], r["formula"], r.get("uses")] for r in rows(bands) if r.get("available")]], sort_keys=True).encode()).hexdigest()[:12]
+    return hashlib.sha1(json.dumps(["v3: mean, median, SD, p10, p90", [[r["key"], r["formula"], r.get("uses")] for r in rows(bands) if r.get("available")]], sort_keys=True).encode()).hexdigest()[:12]
 
 
 def export_file():
@@ -233,7 +233,8 @@ def pixel_values(row, R):
 
 def compute(R, bands, spread=None):
     """R: {band nm: 1-D array of reflectance 0-1 of the plant's pixels}. Returns ({key: mean}, {key: reason not computed}).
-    spread: a dict that receives {key: [median, SD]} of the pixels (how even the index is within the plant)."""
+    spread: a dict that receives {key: [median, SD, p10, p90]} of the pixels (how even the index is within the plant;
+    the 10th and 90th percentiles since fork v0.16.0.1)."""
     values, skipped = {}, {}
     for r in rows(bands):
         if r.get("error"):
@@ -248,7 +249,8 @@ def compute(R, bands, spread=None):
         if len(x):
             values[r["key"]] = round(float(x.mean()), 5)
             if spread is not None:
-                spread[r["key"]] = [round(float(np.median(x)), 5), round(float(x.std()), 5)]
+                p10, p90 = np.percentile(x, (10, 90))
+                spread[r["key"]] = [round(float(np.median(x)), 5), round(float(x.std()), 5), round(float(p10), 5), round(float(p90), 5)]
         else:
             skipped[r["key"]] = "算不出數值（除以 0）"
     return values, skipped

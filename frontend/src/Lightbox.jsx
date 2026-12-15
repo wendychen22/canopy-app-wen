@@ -69,7 +69,7 @@ export default function Lightbox({ eid, items, start, meta, onClose, onEdit, hig
                   <table className="mini"><tbody>{Object.entries(rec.spectral.values).filter(([k]) => k.startsWith('refl_')).map(([k, v]) => <tr key={k} className={k === highlight ? 'hit' : ''}>
                     <td style={{ textAlign: 'left' }}>{k.slice(5)} nm</td><td>{num(v, 2)}%</td></tr>)}</tbody></table>
                   <table className="mini"><tbody>{Object.entries(rec.spectral.values).filter(([k]) => !k.startsWith('refl_')).map(([k, v]) => <tr key={k} className={k === highlight ? 'hit' : ''}>
-                    <td style={{ textAlign: 'left' }}>{k}</td><td title={rec.spectral.spread?.[k] ? `中位數 ${num(rec.spectral.spread[k][0], 3)} · 標準差 ${num(rec.spectral.spread[k][1], 3)}` : ''}>{num(v, 3)}{rec.spectral.spread?.[k] && <span className="muted small"> ±{num(rec.spectral.spread[k][1], 3)}</span>}</td></tr>)}</tbody></table>
+                    <td style={{ textAlign: 'left' }}>{k}</td><td title={rec.spectral.spread?.[k] ? `中位數 ${num(rec.spectral.spread[k][0], 3)} · 標準差 ${num(rec.spectral.spread[k][1], 3)}${rec.spectral.spread[k].length > 3 ? ` · 第 10 百分位 ${num(rec.spectral.spread[k][2], 3)} · 第 90 百分位 ${num(rec.spectral.spread[k][3], 3)}` : ''}` : ''}>{num(v, 3)}{rec.spectral.spread?.[k] && <span className="muted small"> ±{num(rec.spectral.spread[k][1], 3)}</span>}</td></tr>)}</tbody></table>
                 </div>
               </>}
               <div className="bigbtns">

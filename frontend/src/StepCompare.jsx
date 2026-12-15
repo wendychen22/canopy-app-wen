@@ -143,7 +143,7 @@ export default function StepCompare({ exp, images, conditions, meta, patchExp, s
 
       {traitsOld > 0 && <div className="panel warn"><p style={{ margin: 0 }}>有 <b>{traitsOld}</b> 株是舊版量的，還沒有新增的數值（最長跨距、橢圓長短軸、離心率、L*a*b*、飽和度）。
         <button style={{ marginLeft: 10 }} disabled={!!busy} onClick={async () => { setBusy('補算中…'); try { await api(`/api/exps/${exp.id}/traits/upgrade`, { method: 'POST' }); await reload?.(); setTick(t => t + 1) } catch (e) { setErr(e.message) } setBusy('') }}>{busy || '補算（用原本的圈選，不重新找植株）'}</button></p></div>}
-      {spectralStale > 0 && <div className="panel warn"><p style={{ margin: 0 }}>指數公式改過了：有 <b>{spectralStale}</b> 株的光譜指數還是用舊公式算的。
+      {spectralStale > 0 && <div className="panel warn"><p style={{ margin: 0 }}>指數公式改過了，或 app 更新後多了新的數值（例如修改版 v0.16.0.1 的像素第 10、90 百分位）：有 <b>{spectralStale}</b> 株的光譜數值還是舊的算法。重算只用存好的波段切圖，植株的範圍和株號都不會變。
         <button style={{ marginLeft: 10 }} onClick={recompute} disabled={!!busy}>{busy || '用新公式重新計算'}</button></p></div>}
       {showIdx && <IndexManager onClose={changed => { setShowIdx(false); if (changed) { loadIdx(); recompute() } }} />}
       {mode === 'spec' && <SpectrumView key={tick} exp={exp} inclUnrev={inclUnrev} setInclUnrev={setInclUnrev} setErr={setErr} openGuide={openGuide} />}

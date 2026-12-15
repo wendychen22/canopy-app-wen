@@ -250,7 +250,7 @@ def export_xlsx(eid, conditions=None, control=None, include_unreviewed=True):
                          note=om.get("tukey_skipped") or om.get("tukey", {}).get("error")))
         tukey += [dict(trait=tr, **q) for q in om.get("tukey", {}).get("pairs", [])]
     within = [dict(image_id=r["id"], condition=r.get("condition"), light=store.image_meta(r).get("light"), date=store.image_meta(r).get("date"), plant_no=store.image_meta(r).get("plant"),
-                   value=k, mean=r["spectral"]["values"].get(k), median=v[0], sd=v[1])
+                   value=k, mean=r["spectral"]["values"].get(k), median=v[0], sd=v[1], p10=v[2] if len(v) > 2 else None, p90=v[3] if len(v) > 3 else None)
               for r, _ in recs if r.get("spectral") for k, v in (r["spectral"].get("spread") or {}).items()]
     params = [dict(item=f"exp:{k}", value=str(exp.get(k))) for k in ("id", "name", "notes", "created", "px_per_cm")]
     params += [dict(item=f"scale:{k}", value=str(v)) for k, v in (exp.get("scale") or {}).items()]
@@ -314,7 +314,9 @@ def export_xlsx(eid, conditions=None, control=None, include_unreviewed=True):
         dict(item="refl_<波長> / 光譜指數", text="整張切株時，同一次拍攝有波段照片（<拍攝>__L630.png …）的植株才有。refl_<nm> = 該波段的反射率(%)；"
                                               "指數的算式預設是 PlantCV spectral_index 的定義（不是儀器廠商的公式檔），每個像素先算再對整株取平均；算式、出處、實際用的波段見 how_measured 分頁。"
                                               "各波段反射率在這個檔裡只有平均和 ANOVA，沒有兩兩比較與 Dunnett（要看請在 app 選那個波段）；光譜指數有完整的檢定。指數的算式可以在 app 裡修改，這個檔用的是匯出當下的算式（見 how_measured）。"),
-        dict(item="spectral_within_plant", text="每一株、每個波段和指數在植株像素之間的平均、中位數、標準差（一列一個數值）。標準差大 = 這一株裡面不均勻（例如只有部分葉片變色）。"),
+        dict(item="spectral_within_plant", text="每一株、每個波段和指數在植株像素之間的平均、中位數、標準差（一列一個數值）。標準差大 = 這一株裡面不均勻（例如只有部分葉片變色）。"
+                                                "p10、p90（修改版 v0.16.0.1）= 第 10、第 90 百分位：這一株有 10% 的像素低於 p10、10% 的像素高於 p90（np.percentile，線性內插；和平均一樣不含最外圈一個像素）。"
+                                                "局部變化佔這一株 10% 以上的像素時，p90（或 p10）會整個移到變化的數值上，平均只按比例移動（例如 15% 的像素 R680 加倍：平均 +15%、p90 +100%）；佔不到 10% 時 p10、p90 看不到它。空白 = 這一株是舊版算的：在 app 的「④ 比較與匯出」按「用新公式重新計算」補上。"),
         dict(item="day / harvest_… / grade", text="設定了起算日的批次才有 day（拍照日期 − 定植或播種日，單位天；起算日在 parameters 分頁）。匯入採收表之後，per_plant 每一列後面接這一株的採收數值"
                                                    "（harvest_ 開頭）和評級 grade（good / not_good / 空白 = 不知道；grade_raw = 採收表裡的原文）；同一株每個日期的列都一樣。"
                                                    f"評級怎麼來的：{harvest.rule_text(harvest.load(eid))}。這些欄不做統計檢定；要拿去訓練模型請用「⑤ 採收與資料包」的資料包。"),

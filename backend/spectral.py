@@ -305,7 +305,8 @@ def measure(crop):
             continue
         R[w] = crop["data"][..., j][use].astype(np.float32) / UNIT
         values[band_key(w)] = round(float(R[w].mean()) * 100, 3)
-        spread[band_key(w)] = [round(float(np.median(R[w])) * 100, 3), round(float(R[w].std()) * 100, 3)]
+        p10, p90 = np.percentile(R[w], (10, 90))      # fork v0.16.0.1: the tails, where a local change shows first
+        spread[band_key(w)] = [round(float(np.median(R[w])) * 100, 3), round(float(R[w].std()) * 100, 3), round(float(p10) * 100, 3), round(float(p90) * 100, 3)]
     idx, why = indices.compute(R, sorted(R), spread)
     values.update(idx)
     return dict(values=values, spread=spread, n_px=n, rim_removed=rim, saturated_px=int(crop["sat"].max()) if len(nm) else 0, dropped_bands=dropped,
