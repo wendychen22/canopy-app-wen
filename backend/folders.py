@@ -63,6 +63,8 @@ def expected_starts(recs, key_of=None, only=None):
     by_key = {}
     for r in recs:
         k = key_of(r)
+        if frames.plant_numbers(r):               # a photo with its own list of plant numbers (plantmap.py) is left alone
+            continue
         if k[2] and (only is None or k in only):
             by_key.setdefault(k, []).append(r)
     out = {}
@@ -143,7 +145,8 @@ def table(eid):
                          n_frames=len(rs), n_plants=sum(n_found(r) for r in rs), lights=list(per.values()),
                          frames=[dict(id=r["id"], rev=r["rev"], time=r["meta"].get("time"), filename=r["filename"],
                                       light=r["meta"].get("light"), n=n_found(r), start=int(r["meta"].get("start_number") or 1),
-                                      start_ok=r["meta"].get("source") == "database" or starts.get(r["id"], int(r["meta"].get("start_number") or 1)) == int(r["meta"].get("start_number") or 1),
+                                      plant_numbers=frames.plant_numbers(r),
+                                      start_ok=r["meta"].get("source") == "database" or bool(frames.plant_numbers(r)) or starts.get(r["id"], int(r["meta"].get("start_number") or 1)) == int(r["meta"].get("start_number") or 1),
                                       source=r["meta"].get("source"), hold=bool(r.get("hold")), error=bool(r.get("error")),
                                       cut=bool(r.get("cut")), stale=bool(r.get("cut")) and r["cut"]["rev"] != r["rev"]) for r in rs]))
     batches = sorted({r["meta"]["batch"] for r in recs if r["meta"].get("batch")})

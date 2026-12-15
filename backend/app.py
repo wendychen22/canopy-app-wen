@@ -30,6 +30,8 @@ import display
 import markers
 import dataset
 import seg_frame
+import plantmap
+import plantfactors
 import update
 from export import evaluate, export_xlsx, versions, APP_VERSION
 from seg_single import DEFAULTS, FORMULAS_SINGLE, FLAG_DOCS, SEG_STEPS
@@ -114,6 +116,7 @@ class ExpPatch(BaseModel):
     label_scheme: Optional[str] = None
     plant_type: Optional[str] = None         # planttypes.TYPES: how the plants of a photo are told apart
     stress: Optional[bool] = None            # the stress option: on = yellow / brown tissue counts as plant
+    baseline_dates: Optional[List[str]] = None   # fork v0.16.0.1: dates averaged into every plant's baseline; [] clears
 
 
 class Click(BaseModel):
@@ -205,7 +208,7 @@ def exp_patch(eid: str, body: ExpPatch):
     before, stress_before = planttypes.key_of(old), bool(old.get("stress"))
     if body.plant_type and body.plant_type not in planttypes.TYPES:
         raise HTTPException(400, "不認得的植物類型")
-    e = store.update_exp(eid, **body.model_dump(exclude={"px_per_cm", "px_per_mm", "calibration_id"}))
+    e = _400(lambda: store.update_exp(eid, **body.model_dump(exclude={"px_per_cm", "px_per_mm", "calibration_id"})))
     if planttypes.key_of(e) != before:           # photos nobody has worked on yet are looked at again with the new type's rule
         e = dict(e, frames_redone=frames.retype(eid))
     if bool(e.get("stress")) != stress_before:   # the plant pixels of every photo are found again; seeds and numbers stay
@@ -525,6 +528,36 @@ def frame_meta_many(eid: str, body: FrameMetaMany):
     """Batch / date / light (and, optionally, running plant numbers) for many frames at once."""
     try:
         return _404(lambda: frames.set_meta_many(eid, body.ids, body.batch, body.date, body.light, body.numbering, body.start_number))
+    except (ValueError, TypeError) as ex:
+        raise HTTPException(400, str(ex))
+
+
+# ---------------- plant numbers from a table (fork v0.16.0.1, plantmap.py) ----------------
+class PlantMapRows(BaseModel):
+    rows: List[dict]                         # [{light, folder, date_from, date_to, nth, numbers, note}]
+
+
+class PlantMapApply(BaseModel):
+    overwrite_hand: bool = False             # True: the table also replaces lists typed on a photo itself
+
+
+@app.get("/api/exps/{eid}/frames/plantmap")
+def plantmap_get(eid: str):
+    return _404(lambda: plantmap.table(eid))
+
+
+@app.put("/api/exps/{eid}/frames/plantmap")
+def plantmap_put(eid: str, body: PlantMapRows):
+    try:
+        return _404(lambda: plantmap.set_rows(eid, body.rows))
+    except (ValueError, TypeError) as ex:
+        raise HTTPException(400, str(ex))
+
+
+@app.post("/api/exps/{eid}/frames/plantmap/apply")
+def plantmap_apply(eid: str, body: PlantMapApply):
+    try:
+        return _404(lambda: plantmap.apply(eid, body.overwrite_hand))
     except (ValueError, TypeError) as ex:
         raise HTTPException(400, str(ex))
 
@@ -1046,10 +1079,12 @@ def exp_eval(eid: str, trait: str = "solidity", conditions: str = "", control: s
 
 @app.get("/api/exps/{eid}/growth")
 def exp_growth(eid: str, trait: str = "solidity", batch: str = "", lights: str = "", d0: str = "", d1: str = "", control: str = "",
-               include_unreviewed: bool = True):
-    """Growth curves per treatment, one line per plant, and the paired change between two dates (backend/growth.py)."""
+               include_unreviewed: bool = True, baseline: Optional[str] = None):
+    """Growth curves per treatment, one line per plant, and the paired change between two dates (backend/growth.py).
+    baseline: comma-separated dates (fork v0.16.0.1); absent = the experiment's baseline_dates; "" = none."""
     e = _404(lambda: store.load_exp(eid))
-    return growth.growth(eid, trait, batch or None, _conds(lights), d0 or None, d1 or None, control or e.get("control_light"), include_unreviewed)
+    base = (e.get("baseline_dates") or []) if baseline is None else [d for d in baseline.split(",") if d]
+    return growth.growth(eid, trait, batch or None, _conds(lights), d0 or None, d1 or None, control or e.get("control_light"), include_unreviewed, base)
 
 
 @app.get("/api/exps/{eid}/export.xlsx")
@@ -1087,6 +1122,54 @@ def _400(fn):
         raise HTTPException(404, f"not found: {ex}")
     except ValueError as ex:
         raise HTTPException(400, str(ex))
+
+
+# ---------------- plant factor table (fork v0.16.0.1, plantfactors.py) ----------------
+class FactorTable(BaseModel):
+    text: str                                # the table pasted from a spreadsheet (tab-separated) or a CSV file
+    kinds: Optional[dict] = None             # {column: category | number}
+    units: Optional[dict] = None             # {column: unit}
+    notes: Optional[dict] = None             # {column: {level: what it is}}
+    fixed_light: Optional[str] = None        # the treatment of every row, when the table has no treatment column
+
+
+class FactorColumn(BaseModel):
+    key: str
+    kind: Optional[str] = None
+    unit: Optional[str] = None
+    notes: Optional[dict] = None
+
+
+class FactorGroup(BaseModel):
+    key: Optional[str] = None                # a category column; null = group by treatment only
+
+
+@app.get("/api/exps/{eid}/factors")
+def factors_get(eid: str):
+    return _404(lambda: plantfactors.overview(eid))
+
+
+@app.put("/api/exps/{eid}/factors")
+def factors_put(eid: str, body: FactorTable):
+    _404(lambda: store.load_exp(eid))
+    t = _400(lambda: plantfactors.build(body.text, body.kinds, body.units, body.notes, body.fixed_light))
+    return plantfactors.save(eid, t)
+
+
+@app.patch("/api/exps/{eid}/factors/column")
+def factors_column(eid: str, body: FactorColumn):
+    return _400(lambda: plantfactors.edit_column(eid, body.key, body.kind, body.unit, body.notes))
+
+
+@app.put("/api/exps/{eid}/factors/group")
+def factors_group(eid: str, body: FactorGroup):
+    return _400(lambda: plantfactors.set_group(eid, body.key))
+
+
+@app.delete("/api/exps/{eid}/factors")
+def factors_delete(eid: str):
+    _404(lambda: store.load_exp(eid))
+    return plantfactors.save(eid, None)
 
 
 @app.get("/api/exps/{eid}/harvest")

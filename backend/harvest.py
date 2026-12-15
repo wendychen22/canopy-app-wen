@@ -27,7 +27,7 @@ import pandas as pd
 import naming
 import store
 
-DAY0_KINDS = {"transplant": "定植", "sowing": "播種", "start": "實驗開始"}
+DAY0_KINDS = {"transplant": "定植", "sowing": "播種", "start": "實驗開始", "inoculation": "接種"}     # inoculation: day = dpi (fork v0.16.0.1)
 OPS = {">=": lambda a, b: a >= b, "<=": lambda a, b: a <= b, ">": lambda a, b: a > b, "<": lambda a, b: a < b}
 GOOD = {"好", "良", "佳", "優", "良好", "合格", "正常", "good", "pass", "ok", "y", "yes", "1", "true", "○", "o", "v", "✓", "✔"}
 NOT_GOOD = {"不好", "差", "不良", "不佳", "不合格", "徒長", "bad", "poor", "fail", "ng", "n", "no", "0", "false", "x", "✕", "✗", "×", "╳"}
@@ -102,7 +102,7 @@ def set_day0(eid, kind=None, dates=None):
         d = get_day0(e)
         if kind is not None:
             if kind not in DAY0_KINDS:
-                raise ValueError("起算日的種類要是 transplant（定植）、sowing（播種）或 start（實驗開始）")
+                raise ValueError("起算日的種類要是 transplant（定植）、sowing（播種）、start（實驗開始）或 inoculation（接種）")
             d["kind"] = kind
         for b, v in (dates or {}).items():
             v = (v or "").strip()

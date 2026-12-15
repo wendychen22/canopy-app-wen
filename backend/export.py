@@ -17,6 +17,8 @@ from seg_frame import FORMULAS_FRAME
 import frames
 import harvest
 import lightrec
+import plantfactors
+import plantmap
 
 APP_VERSION = "0.16.0.1"       # 0.16.0 of mpfilab/canopy-app + the changes of this fork (4 numbers: update.vtuple accepts no suffix)
 APP_EDITION = "canopy-app-wen (modified from mpfilab/canopy-app v0.16.0)"
@@ -83,9 +85,17 @@ def per_plant_frame(eid, exp, recs):
     h, d0 = harvest.load(eid), harvest.get_day0(exp)
     by_key = harvest.resolve(eid, h)[0] if h["rows"] else {}
     lh = lightrec.load(eid)
+    look = plantfactors.lookup(exp)                   # fork v0.16.0.1: the plant factor table
+    fcols = plantfactors.export_cols(exp)
+    glabel = plantfactors.group_label(exp, look) if exp.get("factor_group") else None
     for r, _ in recs:
         t = values(r, exp.get("px_per_cm"))
         m = store.image_meta(r) or {}
+        if fcols:
+            lv = look(m)
+            t = dict({c: lv.get(k) for c, k in fcols.items()}, **t)
+        if glabel:
+            t = dict(group=glabel(m), **t)
         if d0["dates"]:                                   # age of the plant on the date of the photo
             t = dict(day=harvest.day_of(d0, m.get("batch"), m.get("date")), **t)
         if lightrec.has_any(lh):                          # the light conditions typed in for this batch + treatment
@@ -110,6 +120,9 @@ def by_date_tables(pp, traits):
     if not len(pp) or "light" not in pp or "date" not in pp:
         return [], []
     d = pp[pp["light"].notna() & pp["date"].notna()].copy()
+    if "group" in d:                                  # fork v0.16.0.1: grouped by treatment x factor level
+        d = d[d["group"].notna()].copy()
+        d["light"] = d["group"]
     if not len(d):
         return [], []
     d["batch"] = d["batch"].fillna("")
@@ -133,6 +146,38 @@ def by_date_tables(pp, traits):
                                    n_dates=int(g["date"].nunique()), first=float(a), last=float(z), change=float(z - a),
                                    change_pct=float(100 * (z - a) / a) if a else None))
     return by_date, change
+
+
+def delta_table(pp, traits, baseline):
+    """fork v0.16.0.1: every numbered plant's change from its own baseline (the mean of its values on the baseline
+    dates), on every date, for every trait: the numbers behind the Δ curves of the growth view."""
+    if not baseline or not len(pp) or "light" not in pp or "date" not in pp:
+        return []
+    d = pp[pp["light"].notna() & pp["date"].notna() & pp["plant_no"].notna()].copy()
+    if "group" in d:
+        d = d[d["group"].notna()].copy()
+        d["light"] = d["group"]
+    if not len(d):
+        return []
+    d["batch"] = d["batch"].fillna("")
+    out = []
+    for (b, l, k), g in d.groupby(["batch", "light", "plant_no"], sort=True):
+        if g["date"].duplicated().any():                 # a number used twice on one date cannot be followed
+            continue
+        base = g[g["date"].isin(baseline)]
+        if not len(base):
+            continue
+        g = g.sort_values("date")
+        for tr in traits:
+            bv = base[tr].dropna()
+            if not len(bv):
+                continue
+            b0 = float(bv.mean())
+            for _, row in g.iterrows():
+                if pd.notna(row[tr]):
+                    out.append(dict(batch=b or None, light=l, plant_no=int(k), trait=tr, date=row["date"], value=float(row[tr]),
+                                    baseline=b0, delta=float(row[tr]) - b0, n_baseline_dates=int(len(bv))))
+    return out
 
 
 def evaluate(eid, conditions=None, control=None, trait="solidity", include_unreviewed=True, posthoc=True):
@@ -217,6 +262,14 @@ def export_xlsx(eid, conditions=None, control=None, include_unreviewed=True):
                dict(item="include_unreviewed", value=str(include_unreviewed))]
     params += [dict(item=f"day0:{b or '(no batch)'}", value=f"{v} ({harvest.get_day0(exp)['kind']})") for b, v in sorted(harvest.get_day0(exp)["dates"].items())]
     params += [dict(item=f"default:{k}", value=str(v)) for k, v in exp["defaults"].items()]
+    for k, row in enumerate(plantmap.get_rows(exp)):             # fork v0.16.0.1
+        params.append(dict(item=f"plant_map:{k + 1}", value="; ".join(f"{a}={row[a]}" for a in ("light", "folder", "date_from", "date_to", "nth", "note") if row.get(a)) + f"; numbers={','.join(map(str, row['numbers']))}"))
+    for c in (plantfactors.get(exp) or {}).get("columns", []):
+        params.append(dict(item=f"factor:{c['key']}", value=f"{c['kind']}" + (f" ({c['unit']})" if c.get("unit") else "") + f"; levels={', '.join(c['levels'])}" + "".join(f"; {a} = {b}" for a, b in c["notes"].items())))
+    if exp.get("factor_group"):
+        params.append(dict(item="factor_group", value=exp["factor_group"]))
+    if exp.get("baseline_dates"):
+        params.append(dict(item="baseline_dates", value=", ".join(exp["baseline_dates"])))
     params += [dict(item=f"version:{k}", value=v) for k, v in versions().items()]
     how = [dict(column=k, name=f"{d['zh']} {d['en']}", unit=d["unit"], meaning=d["meaning"], how_measured=d["how"],
                 formula=d["formula"], caveat=d["caveat"]) for k, d in planttypes.trait_docs(planttypes.key_of(exp)).items()]
@@ -226,6 +279,7 @@ def export_xlsx(eid, conditions=None, control=None, include_unreviewed=True):
         how += [dict(column="spectral_px / spectral_saturated_px", name="光譜用了幾個像素", how_measured="spectral_px = 算反射率用的像素數（植株去掉最外圈一個像素）；"
                      "spectral_saturated_px = 其中在某個波段達到 16-bit 上限的像素數（最多的那個波段）；"
                      "spectral_dropped_bands = 這一株有超過 1% 的像素達到上限的波段（波段照片過曝）：該波段的反射率和用到它的指數留空")]
+    how += plantfactors.how_rows(exp)
     how += [dict(column=k, name="統計 statistics", how_measured=v) for k, v in TESTS.items()]
     how += [dict(column="*_cm / *_cm2", name="單位換算", how_measured=FORMULAS["*_cm / *_cm2"])]
     how += [dict(column=f"比例尺 {k}", name="比例尺校正 scale calibration", how_measured=v) for k, v in calib.FORMULAS.items()]
@@ -235,7 +289,7 @@ def export_xlsx(eid, conditions=None, control=None, include_unreviewed=True):
     frs = frames.list_frames(eid)
     if frs:                                    # cut-outs made from raw photos: how, and with which seeds
         forms += [dict(item=f"frame:{k}", formula=v) for k, v in FORMULAS_FRAME.items()]
-    frame_rows = [dict(frame_id=f["id"], file=f["relpath"], width=f["size"][0], height=f["size"][1], **{f"meta_{k}": v for k, v in f["meta"].items()},
+    frame_rows = [dict(frame_id=f["id"], file=f["relpath"], width=f["size"][0], height=f["size"][1], **{f"meta_{k}": (", ".join(map(str, v)) if isinstance(v, list) else v) for k, v in f["meta"].items()},
                        seeds=str([(s["x"], s["y"], s["plant"]) for s in f["seeds"]]), seeds_auto=f.get("seeds_auto"),
                        params=str(f.get("used_params")), plants=str([(p["plant"], p["area"]) for p in (f.get("result") or {}).get("plants", [])]),
                        contacts=str([(c["plants"], c["length_px"]) for c in (f.get("result") or {}).get("contacts", [])]),
@@ -266,6 +320,15 @@ def export_xlsx(eid, conditions=None, control=None, include_unreviewed=True):
                                                    f"評級怎麼來的：{harvest.rule_text(harvest.load(eid))}。這些欄不做統計檢定；要拿去訓練模型請用「⑤ 採收與資料包」的資料包。"),
         dict(item="light_…", text="在「⑤ 採收與資料包」填了光條件的實驗才有：每個批次＋處理的燈具設定（各色光的光量）、光週期 light_photoperiod_h，以及 app 算的 light_ppfd_total（算進總光量的各欄相加）"
                                   "和 light_dli（= 總光量 × 光週期 × 0.0036，mol m-2 d-1）。同一個處理名稱在不同批次可以是不同的光條件。這些欄不做檢定。"),
+        *([dict(item="fac_… / group", text="植株分組表（修改版 v0.16.0.1）：fac_ 開頭的欄是使用者在植株分組表裡給每一株填的值，依批次＋處理＋株號對到，同一株每個日期都一樣。"
+                                              + (f"這個實驗依「{exp['factor_group']}」分組：group = 處理{plantfactors.SEP}{exp['factor_group']}，per_treatment_date、per_plant_change、per_plant_delta 的 light 欄就是這個組別；表裡沒有的植株不列入這幾頁。" if exp.get("factor_group") else ""))]
+           if plantfactors.get(exp) else []),
+        *([dict(item="per_plant_delta", text=f"相對基線的變化（修改版 v0.16.0.1）：基線 = 每一株在 {', '.join(exp['baseline_dates'])} 的平均；delta = 當天數值 − 基線。基線日期沒有數值的植株不列。各日期是同一批植株的重複量測。")]
+           if exp.get("baseline_dates") else []),
+        *([dict(item="day = dpi", text="這個實驗的起算日是接種日，所以 day 就是接種後天數（dpi）：接種當天 = 0，隔天 = 1。")]
+           if harvest.get_day0(exp)["kind"] == "inoculation" else []),
+        *([dict(item="plant_map", text="株號對照表（修改版 v0.16.0.1）：有些照片的株號是照對照表填的（每個位置是哪一株），不是從起始株號接著編；用了哪一列見 parameters 分頁的 plant_map 和 frames 分頁。")]
+           if exp.get("plant_maps") else []),
         dict(item="skipped", text=f"{len(skipped)} 張未納入（見 skipped 分頁）"),
     ])
     marker_rows = marker_sheet(eid, exp.get("px_per_cm"))
@@ -285,6 +348,9 @@ def export_xlsx(eid, conditions=None, control=None, include_unreviewed=True):
             pd.DataFrame(by_date).to_excel(w, sheet_name="per_treatment_date", index=False)
         if change:                             # every plant followed from its first to its last date
             pd.DataFrame(change).to_excel(w, sheet_name="per_plant_change", index=False)
+        delta = delta_table(pp, traits, exp.get("baseline_dates"))
+        if delta:                              # fork v0.16.0.1: change from every plant's own baseline
+            pd.DataFrame(delta).to_excel(w, sheet_name="per_plant_delta", index=False)
         pd.DataFrame(omni).to_excel(w, sheet_name="omnibus_tests", index=False)
         if tukey:                              # every pair of conditions, every trait (Tukey HSD)
             pd.DataFrame(tukey).to_excel(w, sheet_name="tukey_pairs", index=False)

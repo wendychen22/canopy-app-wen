@@ -121,6 +121,14 @@ def update_exp(eid, **kw):
             e["plant_type"] = kw["plant_type"]
         if kw.get("stress") is not None:
             e["stress"] = bool(kw["stress"])
+        if kw.get("baseline_dates") is not None:   # fork v0.16.0.1: growth.baseline_delta
+            ds = sorted({str(d).strip() for d in kw["baseline_dates"] if str(d).strip()})
+            if any(not re.fullmatch(r"\d{4}-\d{2}-\d{2}|\d{2}-\d{2}", d) for d in ds):
+                raise ValueError("基線日期要像 2026-12-04")
+            if ds:
+                e["baseline_dates"] = ds[:20]
+            else:
+                e.pop("baseline_dates", None)
         if kw.get("defaults"):
             e["defaults"].update({k: v for k, v in kw["defaults"].items() if k in DEFAULTS})
         save_exp(e)
@@ -464,8 +472,13 @@ def autolabel(eid, scheme=None, apply=False, overwrite=False):
         metas = {r["id"]: image_meta(r) for r in recs}
         parts = naming.resolve_scheme(scheme, [m for r in recs if not r.get("excluded") for m in [metas[r["id"]]]])
         rows = []
+        import plantfactors                       # fork v0.16.0.1: "<treatment>·<level>" when the experiment groups by a factor
+        level = plantfactors.lookup(e)
+        fkey = e.get("factor_group") if plantfactors.get(e) else None
         for r in recs:
             new = naming.make_label(metas[r["id"]], parts)
+            if new and fkey and level(metas[r["id"]]).get(fkey):
+                new = f"{new}{plantfactors.SEP}{level(metas[r['id']])[fkey]}"
             hand = r.get("condition") and r.get("condition_source") != "auto"
             rows.append(dict(id=r["id"], filename=r["filename"], relpath=r.get("relpath", r["filename"]),
                              old=r.get("condition"), new=new, kept_manual=bool(new and hand and not overwrite)))

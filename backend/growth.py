@@ -24,6 +24,7 @@ from stats import compare, describe, _clean
 from traits import values
 import spectral
 import harvest
+import plantfactors
 
 REPEATED_NOTE = (
     "同一批植株在不同日期重複量測，各日期之間不是獨立樣本，所以這裡不做「日期之間」的 ANOVA。"
@@ -42,9 +43,11 @@ def plant_rows(eid, trait, include_unreviewed=True):
     """(rows, skipped): one row per measured plant that has a treatment and a date."""
     exp = store.load_exp(eid)
     rows, skipped = [], Counter()
+    label = plantfactors.group_label(exp)           # fork v0.16.0.1: "<treatment>·<level>" when grouped by a factor
     for r in store.list_imgs(eid):
         m = store.image_meta(r) or {}
-        why = ("excluded" if r.get("excluded") else "no treatment" if not m.get("light") else "no date" if not m.get("date")
+        g = label(m)
+        why = ("excluded" if r.get("excluded") else "no treatment" if not m.get("light") else "no factor level" if not g else "no date" if not m.get("date")
                else "no plant / error" if not r.get("traits") else "flagged, not reviewed" if r["status"] == "check" and not include_unreviewed else None)
         v = None if why else values(r, exp.get("px_per_cm")).get(trait)
         if not why and v is None:
@@ -52,7 +55,7 @@ def plant_rows(eid, trait, include_unreviewed=True):
         if why:
             skipped[why] += 1
             continue
-        rows.append(dict(id=r["id"], rev=r.get("rev", 0), batch=m.get("batch") or "", date=m["date"], light=str(m["light"]),
+        rows.append(dict(id=r["id"], rev=r.get("rev", 0), batch=m.get("batch") or "", date=m["date"], light=str(g),
                          plant=m.get("plant"), value=float(v), flagged=r["status"] == "check", lower_bound=bool(r.get("cut_included"))))
     return rows, dict(skipped)
 
@@ -67,9 +70,10 @@ def holm(ps):
     return out
 
 
-def growth(eid, trait="solidity", batch=None, lights=None, d0=None, d1=None, control=None, include_unreviewed=True):
+def growth(eid, trait="solidity", batch=None, lights=None, d0=None, d1=None, control=None, include_unreviewed=True, baseline=None):
     """batch: one batch, "*" = all batches together, None = the first one. lights: the treatments to compare (None = all).
-    d0, d1: the two dates of the change (None = first and last)."""
+    d0, d1: the two dates of the change (None = first and last).
+    baseline (fork v0.16.0.1): dates whose mean is every plant's own starting value; adds `delta` (see baseline_delta)."""
     rows, skipped = plant_rows(eid, trait, include_unreviewed)
     batches = sorted({r["batch"] for r in rows}, key=natural)
     if batch is None or (batch != "*" and batch not in batches):
@@ -141,11 +145,13 @@ def growth(eid, trait="solidity", batch=None, lights=None, d0=None, d1=None, con
                 row["vs_control"] = None if cm is None or row["mean_change"] is None or row["light"] == ctl else _clean(row["mean_change"] - cm)
             change = dict(d0=d0, d1=d1, rows=out, omnibus=cmp_["omnibus"], control=ctl)
 
+    delta = baseline_delta(plants, dates, chosen, baseline, control) if baseline else None
+
     # age of the plants on every date (harvest.py): only when one batch is shown, since each batch has its own day 0
     day0 = harvest.get_day0(store.load_exp(eid))
     days = {} if batch == "*" else {d: n for d in dates for n in [harvest.day_of(day0, batch, d)] if n is not None}
     return dict(trait=trait, batch=batch, batches=batches, dates=dates, days=days, day0_kind=day0["kind"], lights=all_lights, chosen=chosen, series=series,
-                plants=plants, change=change, n_plants=len(plants), n_twice=len(twice),
+                plants=plants, change=change, delta=delta, n_plants=len(plants), n_twice=len(twice),
                 n_no_number=sum(1 for r in use if r["plant"] is None), n_rows=len(use), skipped=skipped, note=REPEATED_NOTE)
 
 
@@ -153,15 +159,17 @@ def spectrum(eid, batch=None, date=None, lights=None, include_unreviewed=True):
     """Mean reflectance curve of every treatment: {wavelengths, batches, dates, lights, series[{light, n, points[{nm, mean, sd, n}]}]}.
     batch: one batch, "*" = all, None = the first that has spectra. date: one date, None = the last date that has spectra."""
     rows, skipped = [], Counter()
+    label = plantfactors.group_label(store.load_exp(eid))
     for r in store.list_imgs(eid):
         m = store.image_meta(r) or {}
         v = (r.get("spectral") or {}).get("values")
-        why = ("excluded" if r.get("excluded") else "no band photos" if not v else "no treatment" if not m.get("light") else
+        g = label(m)
+        why = ("excluded" if r.get("excluded") else "no band photos" if not v else "no treatment" if not m.get("light") else "no factor level" if not g else
                "flagged, not reviewed" if r["status"] == "check" and not include_unreviewed else None)
         if why:
             skipped[why] += 1
             continue
-        rows.append(dict(batch=m.get("batch") or "", date=m.get("date") or "", light=str(m["light"]), values=v, dropped=r["spectral"].get("dropped_bands")))
+        rows.append(dict(batch=m.get("batch") or "", date=m.get("date") or "", light=str(g), values=v, dropped=r["spectral"].get("dropped_bands")))
     batches = sorted({r["batch"] for r in rows}, key=natural)
     if batch is None or (batch != "*" and batch not in batches):
         batch = batches[0] if batches else ""
@@ -185,3 +193,71 @@ def spectrum(eid, batch=None, date=None, lights=None, include_unreviewed=True):
     over = Counter(nm for r in use for nm in (r.get("dropped") or []))
     return dict(batch=batch, batches=batches, date=date, dates=dates, lights=all_lights, chosen=chosen, wavelengths=wl,
                 series=series, n_rows=len(use), skipped=dict(skipped), overexposed={str(k): v for k, v in sorted(over.items())})
+
+
+BASELINE_NOTE = (
+    "相對基線的變化 Δ：每一株先算自己在基線日期的平均（基線），每個日期的 Δ = 當天數值 − 這一株的基線。"
+    "曲線畫的是各組 Δ 的平均 ± SD。基線之後的每一天，各組的 Δ 做一次 ANOVA（有對照組時加 Dunnett），"
+    "因為檢定了好幾天，p 另外用 Benjamini–Hochberg 校正（p_fdr，把這些日期當成一組）。"
+    "沒有任何基線日期數值的植株不算。各日期是同一批植株的重複量測，這裡的逐日檢定只是描述性的。"
+    " / Δ = value − the plant's own mean over the baseline dates; one ANOVA per later date, BH-corrected across dates.")
+
+
+def bh(ps):
+    """Benjamini-Hochberg adjusted p-values, None kept as None."""
+    idx = sorted((i for i, p in enumerate(ps) if p is not None), key=lambda i: ps[i])
+    m, out, low = len(idx), [None] * len(ps), 1.0
+    for rank in range(m - 1, -1, -1):
+        i = idx[rank]
+        low = min(low, ps[i] * m / (rank + 1))
+        out[i] = min(1.0, low)
+    return out
+
+
+def baseline_delta(plants, dates, chosen, baseline, control=None):
+    """Change of every plant from its own baseline (fork v0.16.0.1).
+    plants: as growth() makes them (values per date). baseline: dates (those not in `dates` are ignored).
+    Each plant gets p["baseline"] and p["delta"] = {date: value - baseline}. Returns dict(baseline, series, tests,
+    n_without_baseline, note) or None when none of the baseline dates is in the data."""
+    base = sorted(d for d in set(baseline or []) if d in dates)
+    if not base:
+        return None
+    per, missing = {}, 0
+    for p in plants:
+        bv = [p["values"][d] for d in base if d in p["values"]]
+        if not bv:
+            missing += 1
+            p["baseline"], p["delta"] = None, {}
+            continue
+        b = float(np.mean(bv))
+        p["baseline"] = _clean(b)
+        p["delta"] = {d: _clean(v - b) for d, v in p["values"].items()}
+        for d, v in p["delta"].items():
+            if v is not None:
+                per.setdefault(p["light"], {}).setdefault(d, []).append(v)
+    series = []
+    for l in sorted(per, key=natural):
+        pts = []
+        for d in dates:
+            v = per[l].get(d)
+            if v:
+                s = describe(v)
+                pts.append(dict(date=d, n=s["n"], mean=_clean(s["mean"]), sd=_clean(s["sd"]), se=_clean(s["se"])))
+        series.append(dict(light=l, points=pts))
+    ctl = control if control in chosen else None
+    tests = []
+    for d in [d for d in dates if d > base[-1]]:
+        groups = {l: per.get(l, {}).get(d, []) for l in chosen}
+        groups = {l: v for l, v in groups.items() if v}
+        if len(groups) < 2:
+            continue
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            c = compare(groups, ctl if ctl in groups else None)
+        an = c["omnibus"].get("anova", {})
+        tests.append(dict(date=d, n_groups=len(groups), F=_clean(an.get("F")), p=_clean(an.get("p")),
+                          rows=[dict(light=r["condition"], n=r["n"], mean=_clean(r["mean"]), p_dunnett=r.get("p_dunnett"),
+                                     letters=r.get("letters"), is_control=r.get("is_control")) for r in c["rows"]]))
+    for t, q in zip(tests, bh([t["p"] for t in tests])):
+        t["p_fdr"] = _clean(q) if q is not None else None
+    return dict(baseline=base, series=series, tests=tests, n_without_baseline=missing, control=ctl, note=BASELINE_NOTE)

@@ -61,10 +61,21 @@ def summary(rec, eid=None):
     return dict(id=rec["id"], filename=rec["filename"], relpath=rec["relpath"], size=rec["size"], rev=rec["rev"],
                 meta=rec["meta"], error=rec.get("error"), hold=bool(rec.get("hold")), seeds_auto=bool(rec.get("seeds_auto")),
                 composed=rec.get("composed") or None,
+                numbers_ok=_numbers_ok(rec),
                 n_regions=len(rec.get("regions") or []), n_bands=spectral.band_count(eid, rec["relpath"])[0] if eid else 0, bands_deleted=spectral.band_count(eid, rec["relpath"])[1] if eid else False,
                 plants=[p["plant"] for p in res.get("plants", []) if p["area"]],
                 n_contacts=len(res.get("contacts", [])), unassigned_px=res.get("unassigned_px", 0),
                 cut=None if not cut else dict(at=cut["at"], n=len(cut["images"]), stale=cut["rev"] != rec["rev"]))
+
+
+def _numbers_ok(rec):
+    """None = numbered from the start number; True / False = the photo has a list of plant numbers and the plants it
+    shows carry exactly those numbers (False: more or fewer plants than the list, or a number changed by hand)."""
+    want = plant_numbers(rec)
+    if not want:
+        return None
+    have = sorted(p["plant"] for p in (rec.get("result") or {}).get("plants", []) if p["area"])
+    return have == sorted(want)
 
 
 def original_file(eid, rec):
@@ -95,12 +106,52 @@ def guess_meta(filename, relpath):
     return meta
 
 
-def _number(points, start, how=None):
-    """Plant numbers in the chosen order (seg_frame.ORDERS), starting at `start`."""
+def _number(points, start, how=None, numbers=None):
+    """Plant numbers in the chosen order (seg_frame.ORDERS), starting at `start`.
+    numbers (fork v0.16.0.1, plantmap.py): the plant numbers of this photo as a list, given to the plants in the same
+    reading order (the first plant gets numbers[0], ...). Plants beyond the list get numbers after the largest one, so
+    nothing is lost; summary() reports the photo as not matching its list."""
     order = seg_frame.reading_order(points, how or seg_frame.DEFAULT_ORDER)
     out = [0] * len(points)
+    extra = max(numbers) if numbers else 0
     for rank, i in enumerate(order):
-        out[i] = start + rank
+        if numbers:
+            if rank < len(numbers):
+                out[i] = int(numbers[rank])
+            else:
+                extra += 1
+                out[i] = min(250, extra)
+        else:
+            out[i] = start + rank
+    return out
+
+
+def plant_numbers(rec):
+    """The photo's list of plant numbers (plantmap.py), or None when it is numbered from its start number."""
+    n = rec["meta"].get("plant_numbers")
+    return [int(x) for x in n] if n else None
+
+
+def clean_numbers(v):
+    """A list of plant numbers typed or sent: '3, 4, 5' or [3, 4, 5] -> [3, 4, 5]; None / '' / [] -> None."""
+    if v is None or v == "" or v == []:
+        return None
+    if isinstance(v, str):
+        parts = [x for x in re.split(r"[\s,，、;；]+", v.strip()) if x]
+    elif isinstance(v, (list, tuple)):
+        parts = list(v)
+    else:
+        raise ValueError("株號清單要像 3, 4, 5, 6, 7, 12")
+    try:
+        out = [int(str(x).strip()) for x in parts]
+    except ValueError:
+        raise ValueError("株號清單只能有數字，用逗號或空白隔開（例如 3, 4, 5, 6, 7, 12）")
+    if not out or len(out) > 60:
+        raise ValueError("株號清單要有 1–60 個株號")
+    if any(not (1 <= x <= 250) for x in out):
+        raise ValueError("株號要在 1–250 之間")
+    if len(set(out)) != len(out):
+        raise ValueError("株號清單裡有重複的株號")
     return out
 
 
@@ -114,7 +165,7 @@ def _run(eid, rec, bgr=None, auto=False):
         if auto:
             start = int(rec["meta"].get("start_number") or 1)
             pts = seg_frame.propose_seeds(mask, params["n_plants"], params)
-            rec["seeds"] = [dict(x=x, y=y, plant=n) for (x, y), n in zip(pts, _number(pts, start, rec["meta"].get("order")))]
+            rec["seeds"] = [dict(x=x, y=y, plant=n) for (x, y), n in zip(pts, _number(pts, start, rec["meta"].get("order"), plant_numbers(rec)))]
             rec["seeds_auto"] = True
         labels, info = seg_frame.assign(bgr, mask, rec["seeds"], params, rec.get("regions"))
         rec.update(result=info, used_params=params, error=None)
@@ -346,6 +397,22 @@ def update(eid, fid, seeds=None, params=None, meta=None, auto=False, renumber=Fa
                 rec["meta"]["order"] = meta["order"]
                 renumber = renumber or not auto
                 numbers_changed = True
+        if meta and "plant_numbers" in meta:      # a list of plant numbers replaces the start number (plantmap.py)
+            new = clean_numbers(meta["plant_numbers"])
+            if new != plant_numbers(rec):
+                if new:
+                    rec["meta"]["plant_numbers"] = new
+                else:
+                    rec["meta"].pop("plant_numbers", None)
+                renumber = renumber or not (auto or seeds is not None)
+                numbers_changed = True
+            if "plant_map" in meta:               # which row of the experiment's table set it (None = typed for this photo)
+                if meta["plant_map"] is None or not new:
+                    rec["meta"].pop("plant_map", None)
+                else:
+                    rec["meta"]["plant_map"] = int(meta["plant_map"])
+            else:
+                rec["meta"].pop("plant_map", None)
         if meta:
             old_start = int(rec["meta"].get("start_number") or 1)
             for k in ("batch", "date", "time", "light"):
@@ -360,7 +427,7 @@ def update(eid, fid, seeds=None, params=None, meta=None, auto=False, renumber=Fa
                     raise ValueError("起始株號要在 1–200 之間")
                 rec["meta"]["start_number"] = n
                 numbers_changed = numbers_changed or n != old_start
-                if not (auto or renumber or seeds is not None):          # keep the user's seeds, shift their numbers
+                if not (auto or renumber or seeds is not None or plant_numbers(rec)):          # keep the user's seeds, shift their numbers
                     for s in rec["seeds"] + rec.get("regions", []):
                         if s["plant"] > 0:
                             s["plant"] = min(250, max(1, s["plant"] + n - old_start))
@@ -385,7 +452,7 @@ def update(eid, fid, seeds=None, params=None, meta=None, auto=False, renumber=Fa
         if renumber and not auto:
             plants = sorted({s["plant"] for s in rec["seeds"] if s["plant"] > 0})
             first = [next(s for s in rec["seeds"] if s["plant"] == p) for p in plants]
-            new = dict(zip(plants, _number([(s["x"], s["y"]) for s in first], int(rec["meta"].get("start_number") or 1), rec["meta"].get("order"))))
+            new = dict(zip(plants, _number([(s["x"], s["y"]) for s in first], int(rec["meta"].get("start_number") or 1), rec["meta"].get("order"), plant_numbers(rec))))
             for s in rec["seeds"] + rec.get("regions", []):
                 if s["plant"] in new:
                     s["plant"] = new[s["plant"]]
@@ -424,7 +491,7 @@ def set_meta_many(eid, ids, batch=None, date=None, light=None, numbering="keep",
         nxt, changed, same = {}, [], 0
         for rec in recs:
             meta = {k: v for k, v in fields.items() if (rec["meta"].get(k) or "") != v}
-            if numbering == "continue":
+            if numbering == "continue" and not plant_numbers(rec):     # a photo with its own list keeps it
                 key = tuple(fields.get(k) or rec["meta"].get(k) or "" for k in ("batch", "date", "light"))
                 start = nxt.get(key, int(start_number))
                 n = len({x["plant"] for x in rec["seeds"] + rec.get("regions", []) if x["plant"] > 0})
