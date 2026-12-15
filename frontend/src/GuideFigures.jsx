@@ -203,12 +203,35 @@ export function HeightFigure() {
         <line x1="40" y1="32" x2="40" y2="186" stroke="var(--text)" markerStart="url(#hfA)" markerEnd="url(#hfA)" /><text x="30" y="110" fontSize="13" textAnchor="end" fill="var(--text)">D</text>
         <defs><marker id="hfA" markerWidth="8" markerHeight="8" refX="4" refY="4" orient="auto-start-reverse"><path d="M0,0 L8,4 L0,8 z" fill="var(--text)" /></marker></defs>
         <text x="360" y="60" fontSize="13" fill="var(--text)">比例尺只在尺的平面準確。</text>
-        <text x="360" y="84" fontSize="13" fill="var(--text)">離相機近 z 的葉片，長度看起來放大</text>
+        <text x="360" y="84" fontSize="13" fill="var(--text)">高度 z 的葉片看起來放大</text>
         <text x="360" y="104" fontSize="13" fill="var(--text)">(D − r) ÷ (D − z) 倍，面積是平方。</text>
         <text x="360" y="136" fontSize="12" fill="var(--muted)">例：D = 70、r = 0、z = 19 cm →</text>
         <text x="360" y="154" fontSize="12" fill="var(--muted)">面積看起來大 (70/51)² ≈ 1.88 倍</text>
       </svg></div>
       <figcaption><b>示意圖</b>：株高修正把長度乘上 (D − z) ÷ (D − r)、面積乘上它的平方。它假設相機正上方往下拍、整株葉片都在 z 這個高度；蓮座型植株的葉片高低不一，所以是近似。用尺放在不同高度拍幾張照片，可以實測這台儀器的 D，也能確認儀器的「植株高度」設定有沒有已經做過補償。</figcaption>
+    </figure>
+  )
+}
+
+// 第 10、90 百分位: the pixel values of one plant; a spot on 15 % of the pixels moves p90 all the way, the mean a little.
+export function PercentileFigure() {
+  const W = 640, H = 190, L = 40, R = 20, T = 24, B = 44
+  const x = v => L + (W - L - R) * (v - 5) / 13                     // R680 in %, 5-18
+  const bars = [[7.4, 10], [7.8, 50], [8.2, 60], [8.6, 30], [15.6, 6], [16, 14], [16.4, 6]]        // healthy around 8 %, a spot around 16 %
+  const y = n => T + (H - T - B) * (1 - n / 64)
+  const mark = (v, t, c, dy = 0) => <g><line x1={x(v)} x2={x(v)} y1={T - 4} y2={H - B} stroke={c} strokeWidth="2" strokeDasharray={t === '平均' ? '' : '5 3'} />
+    <text x={x(v)} y={T - 8 + dy} textAnchor="middle" fontSize="12" fill={c}>{t}</text></g>
+  return (
+    <figure className="fig">
+      <div className="figscroll"><svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ maxWidth: 700 }} role="img" aria-label="一株的像素分布：平均、第 10 和第 90 百分位">
+        {bars.map(([v, n]) => <rect key={v} x={x(v) - 9} width="18" y={y(n)} height={H - B - y(n)} fill={v > 12 ? '#d95926' : '#3f9b52'} opacity=".75" />)}
+        <line x1={L} x2={W - R} y1={H - B} y2={H - B} stroke="var(--line)" />
+        {[6, 8, 10, 12, 14, 16].map(v => <text key={v} x={x(v)} y={H - B + 16} textAnchor="middle" fontSize="11" fill="var(--muted)">{v}</text>)}
+        <text x={(L + W - R) / 2} y={H - 6} textAnchor="middle" fontSize="12" fill="var(--muted)">這一株每個像素的 R680（%）</text>
+        {mark(7.6, 'p10', 'var(--muted)')}{mark(9.2, '平均', 'var(--text)')}{mark(16, 'p90', '#d95926')}
+        <text x={x(16) - 30} y={y(30)} fontSize="12" textAnchor="end" fill="#d95926">病斑 15% 的像素</text>
+      </svg></div>
+      <figcaption><b>示意圖</b>：健康組織的 R680 約 8%，病斑處加倍。病斑佔 15% 的像素時，平均只從 8 升到約 9.2，p90 卻整個移到病斑的 16%。病斑不到 10% 的像素時，p90 還落在健康組織上，看不出來；那時要看標準差或指數圖。</figcaption>
     </figure>
   )
 }

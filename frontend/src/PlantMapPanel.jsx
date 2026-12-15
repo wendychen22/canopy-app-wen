@@ -53,7 +53,7 @@ export default function PlantMapPanel({ eid, stamp, setErr, onApplied }) {
           return <tr key={k}>
             <td>{k + 1}</td>
             {['light', 'folder', 'date_from', 'date_to', 'nth', 'numbers', 'note'].map(f => <td key={f}>
-              <input className="txt" disabled={busy} style={{ width: f === 'numbers' ? 170 : f === 'nth' ? 44 : f.startsWith('date') ? 96 : f === 'note' ? 110 : 70 }}
+              <input className="txt" disabled={busy} style={{ width: f === 'numbers' ? 170 : f === 'nth' ? 50 : f.startsWith('date') ? 112 : f === 'note' ? 110 : 70 }}
                 placeholder={{ light: '不限', folder: '不限', date_from: '不限', date_to: '不限', nth: '每張', numbers: '3, 4, 5, 6, 7, 12', note: '' }[f]}
                 value={r[f]} onChange={e => set(k, f, e.target.value)} /></td>)}
             <td className="small">{hit == null ? <span className="muted">儲存後顯示</span> : hit.length ? <span title={hit.map(p => `${p.date} ${p.folder} ${p.filename}`).join('\n')}>

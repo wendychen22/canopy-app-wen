@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { EccentricityFigure, ColourFigure, SpectrumFigure, BandStrip } from './GuideFigures.jsx'
+import { EccentricityFigure, ColourFigure, SpectrumFigure, BandStrip, PlantMapFigure, FactorFigure, BaselineFigure, PercentileFigure, HeightFigure } from './GuideFigures.jsx'
 import { GroupingFigure, SolidityTypeFigure, ComposeFigure, TypeIcon, StressFigure, StressIcon } from './PlantType.jsx'
 import { ScaleFigure, MarkerShapesFigure, SameSizeFigure } from './MarkerFigures.jsx'
 import { ColourBar } from './MarkerTool.jsx'
@@ -8,7 +8,7 @@ import { ColourBar } from './MarkerTool.jsx'
 // the same source as the Excel how_measured sheet, so the two cannot drift apart.
 const TOC = [
   ['quick', '快速開始'], ['photos', '照片要準備成什麼樣子'], ['seg', '電腦怎麼找植株'], ['flags', '黃框是什麼意思'],
-  ['traits', '每個數值怎麼量'], ['stats', '統計怎麼算、要注意什麼'], ['scale', '比例尺：把像素換成公分'], ['excel', 'Excel 各分頁'], ['library', '影像資料庫與自動標記'], ['tray', '整盤模式'], ['frames', '整張切株：從原始照片切出每一株'], ['spectral', '反射光譜與光譜指數'], ['harvest', '採收紀錄、好／不好與資料包'], ['types', '植物類型（香蕉）與沒有彩色照片的拍攝'], ['markers', '指數圖的顏色與標記'], ['stress', '逆境試驗：黃化、褐化也算植株'],
+  ['traits', '每個數值怎麼量'], ['stats', '統計怎麼算、要注意什麼'], ['scale', '比例尺：把像素換成公分'], ['excel', 'Excel 各分頁'], ['library', '影像資料庫與自動標記'], ['tray', '整盤模式'], ['frames', '整張切株：從原始照片切出每一株'], ['spectral', '反射光譜與光譜指數'], ['harvest', '採收紀錄、好／不好與資料包'], ['types', '植物類型（香蕉）與沒有彩色照片的拍攝'], ['markers', '指數圖的顏色與標記'], ['stress', '逆境試驗：黃化、褐化也算植株'], ['fork', '修改版 v0.16.0.1 新增的選項'],
 ]
 
 export default function Guide({ meta, anchor, back }) {
@@ -366,6 +366,29 @@ export default function Guide({ meta, anchor, back }) {
           <li><b>淡黃、黃綠色的葉子本來就算植株</b>（LAB a 還在綠色那一邊），開不開這個選項都一樣。輕微黃化請看藍黃軸 b*、色相，或光譜的葉綠素類指數。</li>
           <li>盆土表面如果鋪了黃褐色、偏亮的介質（例如蛭石），緊貼植株的部分可能被算進來：看外框圖確認，必要時用「不是植株」的中心點（株號 0）排除。</li>
         </ul>
+      </section>
+
+      <section className="card" id="g-fork">
+        <h2>17 · 修改版 canopy-app-wen（v0.16.0.1）新增的選項</h2>
+        <p>這一版從 mpfilab/canopy-app v0.16.0 改出來，為了「中途重新分組的接種試驗」加了下面幾項。<b>每一項都預設不用</b>：沒有填表、沒有打開時，植株判定、株號、所有數值和 Excel 欄位都和 v0.16.0 一樣。新數值都是 provisional。</p>
+        <h3>株號對照表（① 整張照片 → 總覽）</h3>
+        <p>app 平常照起始株號一張接一張編號，只有每次照片裡都是同一批植株時才對。中途重新分盤後，用「株號對照表」寫出每一種照片裡每個位置是哪一株（處理、資料夾包含的文字、日期範圍、第幾張 → 株號清單），按「套用到照片」。單張照片也可以在「設定 → 株號清單」自己填。改了株號的照片要重切。</p>
+        <PlantMapFigure />
+        <h3>植株分組表（③ 分組）</h3>
+        <p>從 Excel 複製一張表貼上：處理、株號，加上你自己的分組欄位（例如 接種 = CK／BC、接種方式 = M1／M2、濃度）。類別欄可以拿來分組：組別變成「處理·值」，比較、生長曲線和 Excel 都用它。數值欄（濃度、接種量）可以加單位；每個值可以寫一句說明，寫進 Excel。</p>
+        <FactorFigure />
+        <h3>dpi 與相對基線的變化 Δ（⑤ 起算日、④ 比時間）</h3>
+        <p>起算日選「接種日」，日期下面就顯示 dpi，Excel 的 day 欄就是 dpi。比時間的「數值」改成「相對基線的變化 Δ」並選基線日期：每一株先減掉自己在基線日期的平均，再看各組；基線之後每一天做一次 ANOVA，p_fdr 是把這幾天一起做 Benjamini–Hochberg 校正。Excel 多一頁 per_plant_delta。</p>
+        <BaselineFigure />
+        <h3>像素的第 10、90 百分位（光譜）</h3>
+        <p>每一株、每個波段和指數多了第 10、90 百分位（spectral_within_plant 分頁的 p10、p90）。舊的植株在 ④ 按「用新公式重新計算」補上，植株範圍和株號都不變。</p>
+        <PercentileFigure />
+        <h3>株高修正（④ 比例尺下面）</h3>
+        <p>填相機到黑布的距離、尺的高度、葉片高度是株高的幾倍，再貼株高表（日期、處理、株高，株號可有可無）。多出 _hc 結尾的長度、面積；原本的 cm 數值不變。沒量的日期用前後內插，不往外推。</p>
+        <HeightFigure />
+        <h3>還做不到的</h3>
+        <ul><li>數值欄的劑量反應（迴歸）分析。</li><li>株高修正的相機距離和倍數還沒用不同高度拍尺的照片驗證；也不能從照片自動量株高。</li>
+          <li>「點一下長出植株」、近紅外線找植株、光譜異常比例、單片葉片分析。</li></ul>
       </section>
     </div>
   )

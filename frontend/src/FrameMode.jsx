@@ -704,7 +704,7 @@ function Editor({ eid, fid, exp, meta, setErr, onDone, onChange, onDeleted, goNe
             <label>批次 <input className="txt" style={{ width: 120 }} value={form.batch} onChange={e => setForm({ ...form, batch: e.target.value })} /></label>
             <label>日期 <input className="txt" style={{ width: 110 }} value={form.date} placeholder="2026-06-26" onChange={e => setForm({ ...form, date: e.target.value })} /></label>
             <label><b>處理</b> <input className="txt" style={{ width: 70 }} value={form.light} placeholder="A-1" onChange={e => setForm({ ...form, light: e.target.value })} /></label>
-            <label>起始株號 <input className="txt num" type="number" min="1" max="200" style={{ width: 64 }} value={form.start_number} onChange={e => setForm({ ...form, start_number: e.target.value })} /></label>
+            <label title={f.meta.plant_numbers ? '這張照片用下面的株號清單，起始株號不使用' : ''}>起始株號 <input className="txt num" type="number" min="1" max="200" style={{ width: 64 }} disabled={!!f.meta.plant_numbers} value={form.start_number} onChange={e => setForm({ ...form, start_number: e.target.value })} />{f.meta.plant_numbers && <span className="small muted">（用清單）</span>}</label>
             <button className={metaChanged ? '' : 'ghost'} disabled={!metaChanged || busy}
               onClick={() => patch({ meta: { batch: form.batch, date: form.date, light: form.light, start_number: +form.start_number || 1 } })}>套用</button>
           </div>

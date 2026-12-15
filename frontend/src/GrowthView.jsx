@@ -81,7 +81,7 @@ export default function GrowthView({ exp, mode, trait, label, fmtV, inclUnrev, p
             {l in slots && <span className="lckey" style={{ background: SERIES[slots[l]] }} />}{l}</button>)}
         </div>
       </div>
-      <div className="plotwrap"><LineChart dates={g.dates} series={series} label={label} fmt={fmtV} xSub={daySub(g)} xTitle={dayTitle(g)} whiskers={shown.length <= 4} mark={ch ? [ch.d0, ch.d1] : []} /></div>
+      <div className="plotwrap"><LineChart dates={g.dates} series={series} label={dl ? `Δ ${label}` : label} fmt={fmtV} xSub={daySub(g)} xTitle={dayTitle(g)} whiskers={shown.length <= 4} mark={dl ? dl.baseline : ch ? [ch.d0, ch.d1] : []} /></div>
       {dl && dl.n_without_baseline > 0 && <p className="small warnc">{dl.n_without_baseline} 株在基線日期沒有數值，沒有算進 Δ。</p>}
       <p className="legendline small">{dl ? `Δ = 當天數值 − 這一株在基線（${dl.baseline.map(shortDate).join('、')}）的平均。` : ''}每個點 = 那一天這個處理所有植株的平均{shown.length <= 4 ? '，直線 = ± 1 個標準差' : '（線多於 4 條時不畫標準差，數字在下面的表）'} · 橫軸照實際日期排 · 滑過圖看每個處理當天的數值</p>
       <label className="chk small"><input type="checkbox" checked={showTable} onChange={e => setShowTable(e.target.checked)} /> 顯示數字表</label>
