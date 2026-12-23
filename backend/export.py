@@ -21,7 +21,7 @@ import plantfactors
 import plantmap
 import heightcorr
 
-APP_VERSION = "0.16.0.2"       # 0.16.0 of mpfilab/canopy-app + the changes of this fork (4 numbers: update.vtuple accepts no suffix)
+APP_VERSION = "0.16.0.3"       # 0.16.0 of mpfilab/canopy-app + the changes of this fork (4 numbers: update.vtuple accepts no suffix)
 APP_EDITION = "canopy-app-wen (modified from mpfilab/canopy-app v0.16.0)"
 
 

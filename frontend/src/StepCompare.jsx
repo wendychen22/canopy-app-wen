@@ -40,6 +40,7 @@ export default function StepCompare({ exp, images, conditions, meta, patchExp, s
   // photos that carry treatment + date on several dates: the page asks what to compare (treatments / time / plants)
   const byDate = dims.date.length > 1 && (images || []).some(i => !i.excluded && i.meta?.light && i.meta?.date)
   const [mode, setMode] = useState('treat')            // 'treat' | 'time' | 'plant' | 'spec'
+  const [group, setGroup] = useState('light')          // fork v0.16.0.2: 'light' (the treatment) | 'condition'
   const hasSpec = spectralKeys.some(k => k.startsWith('refl_'))
   const [idx, setIdx] = useState(null)                // the index formulas in use (names, formulas, bands): labels and explanations
   const [showIdx, setShowIdx] = useState(false)
@@ -139,6 +140,14 @@ export default function StepCompare({ exp, images, conditions, meta, patchExp, s
           <button className={mode === 'mark' ? 'on' : ''} onClick={() => setMode('mark')}>看標記<small>你在植株上圈的區域、葉片</small></button>
         </div>
       </div>
+      {['time', 'plant', 'spec'].includes(mode) && <div className="chips">
+        <span className="small muted">用什麼分組：</span>
+        <button className={`chip ${group === 'light' ? 'on' : ''}`} onClick={() => setGroup('light')}>處理</button>
+        <button className={`chip ${group === 'condition' ? 'on' : ''}`} onClick={() => setGroup('condition')}>條件</button>
+        <span className="small muted">{group === 'light'
+          ? '②「資料夾與處理」給每張照片的處理，後面接植株分組表的組別。'
+          : '② 裡每張照片的條件標籤，照你填的樣子用。資料夾名稱每天不一樣、或你照 plant id 自己編號時選這個。'}</span>
+      </div>}
       {byDate && mode === 'treat' && <div className="chips daypick">
         <span className="small muted">看哪一天：</span>
         {dims.date.map(d => <button key={d} className={`chip ${quick.date === d ? 'on' : ''}`} onClick={() => pickQuick('date', d)}>{d.replace(/-/g, '').slice(-4)}</button>)}
@@ -150,7 +159,7 @@ export default function StepCompare({ exp, images, conditions, meta, patchExp, s
       {spectralStale > 0 && <div className="panel warn"><p style={{ margin: 0 }}>指數公式改過了，或 app 更新後多了新的數值（例如修改版 v0.16.0.1 的像素第 10、90 百分位）：有 <b>{spectralStale}</b> 株的光譜數值還是舊的算法。重算只用存好的波段切圖，植株的範圍和株號都不會變。
         <button style={{ marginLeft: 10 }} onClick={recompute} disabled={!!busy}>{busy || '用新公式重新計算'}</button></p></div>}
       {showIdx && <IndexManager onClose={changed => { setShowIdx(false); if (changed) { loadIdx(); recompute() } }} />}
-      {mode === 'spec' && <SpectrumView key={tick} exp={exp} inclUnrev={inclUnrev} setInclUnrev={setInclUnrev} setErr={setErr} openGuide={openGuide} />}
+      {mode === 'spec' && <SpectrumView key={tick} exp={exp} inclUnrev={inclUnrev} setInclUnrev={setInclUnrev} setErr={setErr} openGuide={openGuide} group={group} />}
       {mode === 'mark' && <MarkerView key={`m${tick}${lb ? 0 : 1}`} exp={exp} images={images} meta={meta} setErr={setErr} openGuide={openGuide}
         openLb={(items, start, tab) => setLb({ items, start, tab })} />}
       {mode !== 'spec' && mode !== 'mark' && <div className={`settings3 ${mode !== 'treat' ? 'two' : ''}`}>
@@ -205,7 +214,7 @@ export default function StepCompare({ exp, images, conditions, meta, patchExp, s
       </div>}
 
       {(mode === 'time' || mode === 'plant') && <GrowthView exp={exp} mode={mode} trait={trait} label={labelOf(trait)} fmtV={fmtV} inclUnrev={inclUnrev}
-        patchExp={patchExp} setErr={setErr} openLb={(items, start) => setLb({ items, start })} />}
+        group={group} patchExp={patchExp} setErr={setErr} openLb={(items, start) => setLb({ items, start })} />}
       {mode === 'treat' && !chosen.length && <p className="muted">請至少勾一個條件。</p>}
       {mode === 'treat' && ev && chosen.length > 0 && <>
         <div className="plotwrap">

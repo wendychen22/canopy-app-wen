@@ -36,21 +36,45 @@ REPEATED_NOTE = (
     "paired t-test within a treatment (Holm-corrected), ANOVA / Tukey / Dunnett on the changes between treatments.")
 
 
+GROUPS = {"light": "處理", "condition": "條件（②分組裡每張照片的標籤）"}
+
+
+def _grouper(exp, group):
+    """fork v0.16.0.2: what a photo is grouped by, as (rec, meta) -> (key, reason it has none).
+
+    "light" (the default, and what the app has always done) is the treatment, with the plant factor's level after it.
+    "condition" is the label the person set in step 2, taken as it stands - for an experiment numbered by plant it
+    follows one plant through every date, which the treatment cannot do when the folders differ from day to day.
+    Only the key changes: everything computed from it below is the same either way."""
+    if group == "condition":
+        def key(r, m):
+            c = (r.get("condition") or "").strip()
+            return (c, None) if c else (None, "no condition")
+        return key
+    label = plantfactors.group_label(exp)
+    def key(r, m):
+        if not m.get("light"):
+            return None, "no treatment"
+        g = label(m)
+        return (str(g), None) if g else (None, "no factor level")
+    return key
+
+
 def natural(s):
     return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", str(s))]
 
 
-def plant_rows(eid, trait, include_unreviewed=True):
-    """(rows, skipped): one row per measured plant that has a treatment and a date."""
+def plant_rows(eid, trait, include_unreviewed=True, group="light"):
+    """(rows, skipped): one row per measured plant that has a group (see _grouper) and a date."""
     exp = store.load_exp(eid)
     rows, skipped = [], Counter()
-    label = plantfactors.group_label(exp)           # fork v0.16.0.1: "<treatment>·<level>" when grouped by a factor
+    key = _grouper(exp, group)                      # fork v0.16.0.2: treatment (default) or the photo's condition
     hc = heightcorr.augment(exp)                    # fork v0.16.0.1: height-corrected sizes when the option is on
     for r in store.list_imgs(eid):
         m = store.image_meta(r) or {}
-        g = label(m)
-        why = ("excluded" if r.get("excluded") else "no treatment" if not m.get("light") else "no factor level" if not g else "no date" if not m.get("date")
-               else "no plant / error" if not r.get("traits") else "flagged, not reviewed" if r["status"] == "check" and not include_unreviewed else None)
+        g, no_group = (None, None) if r.get("excluded") else key(r, m)
+        why = ("excluded" if r.get("excluded") else no_group or ("no date" if not m.get("date")
+               else "no plant / error" if not r.get("traits") else "flagged, not reviewed" if r["status"] == "check" and not include_unreviewed else None))
         v = None if why else hc(m, values(r, exp.get("px_per_cm"))).get(trait)
         if not why and v is None:
             why = "no value"
@@ -72,11 +96,14 @@ def holm(ps):
     return out
 
 
-def growth(eid, trait="solidity", batch=None, lights=None, d0=None, d1=None, control=None, include_unreviewed=True, baseline=None):
+def growth(eid, trait="solidity", batch=None, lights=None, d0=None, d1=None, control=None, include_unreviewed=True, baseline=None,
+           group="light"):
     """batch: one batch, "*" = all batches together, None = the first one. lights: the treatments to compare (None = all).
     d0, d1: the two dates of the change (None = first and last).
-    baseline (fork v0.16.0.1): dates whose mean is every plant's own starting value; adds `delta` (see baseline_delta)."""
-    rows, skipped = plant_rows(eid, trait, include_unreviewed)
+    baseline (fork v0.16.0.1): dates whose mean is every plant's own starting value; adds `delta` (see baseline_delta).
+    group (fork v0.16.0.2): "light" = by treatment, "condition" = by the label of step 2 (see _grouper). The keys
+    `light`, `lights` and `chosen` below carry whichever of the two was asked for."""
+    rows, skipped = plant_rows(eid, trait, include_unreviewed, group)
     batches = sorted({r["batch"] for r in rows}, key=natural)
     if batch is None or (batch != "*" and batch not in batches):
         batch = batches[0] if batches else ""
@@ -152,22 +179,24 @@ def growth(eid, trait="solidity", batch=None, lights=None, d0=None, d1=None, con
     # age of the plants on every date (harvest.py): only when one batch is shown, since each batch has its own day 0
     day0 = harvest.get_day0(store.load_exp(eid))
     days = {} if batch == "*" else {d: n for d in dates for n in [harvest.day_of(day0, batch, d)] if n is not None}
-    return dict(trait=trait, batch=batch, batches=batches, dates=dates, days=days, day0_kind=day0["kind"], lights=all_lights, chosen=chosen, series=series,
+    return dict(trait=trait, batch=batch, batches=batches, dates=dates, days=days, day0_kind=day0["kind"], group=group,
+                lights=all_lights, chosen=chosen, series=series,
                 plants=plants, change=change, delta=delta, n_plants=len(plants), n_twice=len(twice),
                 n_no_number=sum(1 for r in use if r["plant"] is None), n_rows=len(use), skipped=skipped, note=REPEATED_NOTE)
 
 
-def spectrum(eid, batch=None, date=None, lights=None, include_unreviewed=True):
-    """Mean reflectance curve of every treatment: {wavelengths, batches, dates, lights, series[{light, n, points[{nm, mean, sd, n}]}]}.
-    batch: one batch, "*" = all, None = the first that has spectra. date: one date, None = the last date that has spectra."""
+def spectrum(eid, batch=None, date=None, lights=None, include_unreviewed=True, group="light"):
+    """Mean reflectance curve of every group: {wavelengths, batches, dates, lights, series[{light, n, points[{nm, mean, sd, n}]}]}.
+    batch: one batch, "*" = all, None = the first that has spectra. date: one date, None = the last date that has spectra.
+    group (fork v0.16.0.2): "light" = by treatment, "condition" = by the label of step 2 (see _grouper)."""
     rows, skipped = [], Counter()
-    label = plantfactors.group_label(store.load_exp(eid))
+    key = _grouper(store.load_exp(eid), group)
     for r in store.list_imgs(eid):
         m = store.image_meta(r) or {}
         v = (r.get("spectral") or {}).get("values")
-        g = label(m)
-        why = ("excluded" if r.get("excluded") else "no band photos" if not v else "no treatment" if not m.get("light") else "no factor level" if not g else
-               "flagged, not reviewed" if r["status"] == "check" and not include_unreviewed else None)
+        g, no_group = (None, None) if (r.get("excluded") or not v) else key(r, m)
+        why = ("excluded" if r.get("excluded") else "no band photos" if not v else no_group or
+               ("flagged, not reviewed" if r["status"] == "check" and not include_unreviewed else None))
         if why:
             skipped[why] += 1
             continue
@@ -193,7 +222,7 @@ def spectrum(eid, batch=None, date=None, lights=None, include_unreviewed=True):
                 pts.append(dict(nm=nm, n=s["n"], mean=_clean(s["mean"]), sd=_clean(s["sd"])))
         series.append(dict(light=l, n=sum(1 for r in use if r["light"] == l), points=pts))
     over = Counter(nm for r in use for nm in (r.get("dropped") or []))
-    return dict(batch=batch, batches=batches, date=date, dates=dates, lights=all_lights, chosen=chosen, wavelengths=wl,
+    return dict(batch=batch, batches=batches, date=date, dates=dates, group=group, lights=all_lights, chosen=chosen, wavelengths=wl,
                 series=series, n_rows=len(use), skipped=dict(skipped), overexposed={str(k): v for k, v in sorted(over.items())})
 
 

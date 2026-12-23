@@ -6,7 +6,7 @@ import { api, pfmt, SERIES, shortDate } from './lib.js'
 // between two dates. mode 'plant': one treatment, one line per plant.
 const MAX_LINES = 8                                   // the palette has eight colours that stay apart; more lines are not readable
 
-export default function GrowthView({ exp, mode, trait, label, fmtV, inclUnrev, patchExp, setErr, openLb }) {
+export default function GrowthView({ exp, mode, trait, label, fmtV, inclUnrev, patchExp, setErr, openLb, group = 'light' }) {
   const [g, setG] = useState(null)
   const [batch, setBatch] = useState('')
   const [slots, setSlots] = useState(null)            // { treatment: colour slot }: a treatment keeps its colour while others come and go
@@ -22,12 +22,12 @@ export default function GrowthView({ exp, mode, trait, label, fmtV, inclUnrev, p
   const control = exp.control_light || ''
 
   useEffect(() => {
-    const q = new URLSearchParams({ trait, batch, d0, d1, control, include_unreviewed: inclUnrev })
+    const q = new URLSearchParams({ trait, batch, d0, d1, control, include_unreviewed: inclUnrev, group })
     if (mode === 'time' && chosen) q.set('lights', chosen.join(','))
     const n = ++seq.current
     const t = setTimeout(() => api(`/api/exps/${exp.id}/growth?${q}`).then(r => { if (n === seq.current) setG(r) }).catch(e => setErr(e.message)), 120)
     return () => clearTimeout(t)
-  }, [exp.id, trait, batch, chosen, d0, d1, control, inclUnrev, mode, setErr, baseKey])
+  }, [exp.id, trait, batch, chosen, d0, d1, control, inclUnrev, mode, setErr, baseKey, group])
   useEffect(() => {                                   // first answer (or another batch): choose the treatments to draw
     if (!g) return
     if (!slots || Object.keys(slots).some(l => !g.lights.includes(l))) {

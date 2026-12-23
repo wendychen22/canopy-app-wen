@@ -76,6 +76,7 @@ def update_apply():
 def meta():
     return dict(traits=TRAITS, compare_traits=COMPARE_TRAITS, labels={**TRAIT_LABELS, **heightcorr.labels()}, trait_docs=TRAIT_DOCS,
                 height_keys=list(heightcorr.keys()), height_formula=heightcorr.FORMULA,
+                groups=growth.GROUPS,
                 formulas={**FORMULAS, **FORMULAS_SINGLE}, flag_docs=FLAG_DOCS, seg_steps=SEG_STEPS,
                 params_docs=FORMULAS_SINGLE, tests=TESTS, note=PSEUDOREP_NOTE, defaults=DEFAULTS, version=APP_VERSION,
                 label_schemes=naming.SCHEME_LABELS, library=library.available(),
@@ -805,11 +806,19 @@ def exp_markers(eid: str, key: str = ""):
                 summary=markers.summary(rows, key) if key else [])
 
 
+def _group(g):
+    """fork v0.16.0.2: the grouping asked for, falling back to the treatment so an old link still works."""
+    return g if g in growth.GROUPS else "light"
+
+
 @app.get("/api/exps/{eid}/spectrum")
-def exp_spectrum(eid: str, batch: str = "", date: str = "", lights: str = "", include_unreviewed: bool = True):
-    """Mean reflectance curve per treatment (one date; the last one with spectra when date is empty)."""
+def exp_spectrum(eid: str, batch: str = "", date: str = "", lights: str = "", include_unreviewed: bool = True,
+                 group: str = "light"):
+    """Mean reflectance curve per group (one date; the last one with spectra when date is empty).
+    group (fork v0.16.0.2): "light" = by treatment, "condition" = by the label of step 2."""
     _404(lambda: store.load_exp(eid))
-    return growth.spectrum(eid, batch or None, date or None, [x for x in lights.split(",") if x] or None, include_unreviewed)
+    return growth.spectrum(eid, batch or None, date or None, [x for x in lights.split(",") if x] or None,
+                           include_unreviewed, _group(group))
 
 
 class InstrumentImport(BaseModel):
@@ -1081,12 +1090,14 @@ def exp_eval(eid: str, trait: str = "solidity", conditions: str = "", control: s
 
 @app.get("/api/exps/{eid}/growth")
 def exp_growth(eid: str, trait: str = "solidity", batch: str = "", lights: str = "", d0: str = "", d1: str = "", control: str = "",
-               include_unreviewed: bool = True, baseline: Optional[str] = None):
-    """Growth curves per treatment, one line per plant, and the paired change between two dates (backend/growth.py).
-    baseline: comma-separated dates (fork v0.16.0.1); absent = the experiment's baseline_dates; "" = none."""
+               include_unreviewed: bool = True, baseline: Optional[str] = None, group: str = "light"):
+    """Growth curves per group, one line per plant, and the paired change between two dates (backend/growth.py).
+    baseline: comma-separated dates (fork v0.16.0.1); absent = the experiment's baseline_dates; "" = none.
+    group (fork v0.16.0.2): "light" = by treatment, "condition" = by the label of step 2."""
     e = _404(lambda: store.load_exp(eid))
     base = (e.get("baseline_dates") or []) if baseline is None else [d for d in baseline.split(",") if d]
-    return growth.growth(eid, trait, batch or None, _conds(lights), d0 or None, d1 or None, control or e.get("control_light"), include_unreviewed, base)
+    return growth.growth(eid, trait, batch or None, _conds(lights), d0 or None, d1 or None, control or e.get("control_light"),
+                         include_unreviewed, base, _group(group))
 
 
 @app.get("/api/exps/{eid}/export.xlsx")

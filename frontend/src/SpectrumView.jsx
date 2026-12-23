@@ -6,7 +6,7 @@ import { api, num, SERIES, shortDate } from './lib.js'
 // Only plants cut from a photo that came with band photos have a spectrum (backend/spectral.py).
 const MAX_LINES = 8
 
-export default function SpectrumView({ exp, inclUnrev, setInclUnrev, setErr, openGuide }) {
+export default function SpectrumView({ exp, inclUnrev, setInclUnrev, setErr, openGuide, group = 'light' }) {
   const [g, setG] = useState(null)
   const [batch, setBatch] = useState('')
   const [date, setDate] = useState('')
@@ -16,10 +16,10 @@ export default function SpectrumView({ exp, inclUnrev, setInclUnrev, setErr, ope
   const control = exp.control_light || ''
 
   useEffect(() => {
-    const q = new URLSearchParams({ batch, date, include_unreviewed: inclUnrev })
+    const q = new URLSearchParams({ batch, date, include_unreviewed: inclUnrev, group })
     const n = ++seq.current
     api(`/api/exps/${exp.id}/spectrum?${q}`).then(r => { if (n === seq.current) setG(r) }).catch(e => setErr(e.message))
-  }, [exp.id, batch, date, inclUnrev, setErr])
+  }, [exp.id, batch, date, inclUnrev, setErr, group])
   useEffect(() => {
     if (!g) return
     if (!slots || Object.keys(slots).some(l => !g.lights.includes(l)) || !Object.keys(slots).length) {
